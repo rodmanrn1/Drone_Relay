@@ -636,6 +636,7 @@
       let activeConn = null;
       let fallbackChannel = null;
       let geoWatchId = null;
+      const activeManualInputs = new Set();
 
       // DOM References
       const els = {
@@ -890,9 +891,14 @@
           case 'TAKE_MANUAL':
             executeTakeManual();
             break;
+          case 'MANUAL_HOLD_STATE':
+            if (state.mode === 'MANUAL') {
+              activeManualInputs.clear();
+              (data.inputs || []).forEach((inp) => activeManualInputs.add(inp));
+            }
+            break;
           case 'MANUAL_MOVE':
             manualMove(data.dir);
-            addLog('AED DRONE', `Remote Manual Nudge ${data.dir} → (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)})`, 'phone2');
             break;
           case 'MANUAL_ASCEND':
             manualAscend();
@@ -1459,6 +1465,20 @@
             break;
           }
 
+          case 'MANUAL': {
+            if (activeManualInputs.size === 0) {
+              state.speedMph = 0;
+            } else {
+              if (activeManualInputs.has('N')) manualMove('N');
+              if (activeManualInputs.has('S')) manualMove('S');
+              if (activeManualInputs.has('E')) manualMove('E');
+              if (activeManualInputs.has('W')) manualMove('W');
+              if (activeManualInputs.has('ASCEND')) manualAscend();
+              if (activeManualInputs.has('DESCEND')) manualDescend();
+            }
+            break;
+          }
+
           default:
             state.speedMph = 0;
             break;
@@ -1776,10 +1796,12 @@
        */
       function executeTakeManual() {
         if (['IDLE', 'LANDED', 'MISSION_COMPLETE', 'MANUAL'].includes(state.mode)) return;
+        activeManualInputs.clear();
         state.timerRemaining = 0;
         state.mode = 'MANUAL';
+        state.speedMph = 0;
         state.authority = 'AED DRONE Override';
-        addLog('AED DRONE', 'Manual control override engaged. Automatic descent timer canceled.', 'phone2');
+        addLog('AED DRONE', 'Manual control override engaged (momentary hold controls active).', 'phone2');
         render();
         broadcastStateToClient();
       }
@@ -1790,11 +1812,73 @@
       });
 
       /**
-       * Manual Flight Helpers (Shared by On-Screen D-Pad & Keyboard WASD/Arrows)
+       * Manual Flight Helpers (Momentary while held; stops & hovers on release)
        */
+      function syncManualHoldInputs() {
+        if (state.mode !== 'MANUAL') {
+          activeManualInputs.clear();
+          return;
+        }
+        if (activeManualInputs.size === 0) {
+          state.speedMph = 0;
+        }
+        if (state.deviceRole === 'CLIENT') {
+          sendCommandToHost('MANUAL_HOLD_STATE', { inputs: Array.from(activeManualInputs) });
+        } else {
+          render();
+          broadcastStateToClient();
+        }
+      }
+
+      function pressManualInput(inputKey) {
+        if (state.mode !== 'MANUAL') return;
+        if (activeManualInputs.has(inputKey)) return;
+        activeManualInputs.add(inputKey);
+        if (state.deviceRole !== 'CLIENT') {
+          if (['N', 'S', 'E', 'W'].includes(inputKey)) manualMove(inputKey);
+          else if (inputKey === 'ASCEND') manualAscend();
+          else if (inputKey === 'DESCEND') manualDescend();
+        }
+        syncManualHoldInputs();
+      }
+
+      function releaseManualInput(inputKey) {
+        if (!activeManualInputs.has(inputKey)) return;
+        activeManualInputs.delete(inputKey);
+        syncManualHoldInputs();
+      }
+
+      function releaseAllManualInputs() {
+        if (activeManualInputs.size === 0) return;
+        activeManualInputs.clear();
+        syncManualHoldInputs();
+      }
+
+      function bindMomentaryButton(btn, inputKey) {
+        if (!btn) return;
+        btn.style.touchAction = 'none';
+        btn.style.userSelect = 'none';
+
+        const startHold = (e) => {
+          if (e.cancelable) e.preventDefault();
+          btn.classList.add('bg-sky-500', 'ring-2', 'ring-sky-300');
+          pressManualInput(inputKey);
+        };
+
+        const endHold = () => {
+          btn.classList.remove('bg-sky-500', 'ring-2', 'ring-sky-300');
+          releaseManualInput(inputKey);
+        };
+
+        btn.addEventListener('pointerdown', startHold);
+        btn.addEventListener('pointerup', endHold);
+        btn.addEventListener('pointerleave', endHold);
+        btn.addEventListener('pointercancel', endHold);
+      }
+
       function manualMove(dir) {
         if (state.mode !== 'MANUAL') return;
-        const step = 0.00018;
+        const step = 0.00009;
         let dLat = 0;
         let dLng = 0;
         if (dir === 'N') { dLat = step; state.heading = 0; }
@@ -1806,80 +1890,66 @@
         state.lng += dLng;
         state.speedMph = 14;
         recordTrailPoint(state.lat, state.lng);
-        render();
-        broadcastStateToClient();
       }
 
       function manualAscend() {
         if (state.mode !== 'MANUAL') return;
-        state.altitude = Math.min(CRUISE_ALT, state.altitude + 10);
-        addLog('AED DRONE', `Manual Ascend → ${Math.round(state.altitude)} ft`, 'phone2');
-        render();
-        broadcastStateToClient();
+        state.altitude = Math.min(CRUISE_ALT, state.altitude + 3);
       }
 
       function manualDescend() {
         if (state.mode !== 'MANUAL') return;
-        state.altitude = Math.max(0, state.altitude - 10);
+        state.altitude = Math.max(0, state.altitude - 3);
         if (state.altitude === 0) {
+          activeManualInputs.clear();
           state.mode = 'LANDED';
           state.speedMph = 0;
           addLog('Host Phone', 'Manual descent reached ground (0 ft). Landed.', 'host');
-        } else {
-          addLog('AED DRONE', `Manual Descend → ${Math.round(state.altitude)} ft`, 'phone2');
         }
-        render();
-        broadcastStateToClient();
       }
 
       /**
-       * Manual Control Pad Handlers
+       * Manual Control Pad Momentary Press-and-Hold Handlers
        */
-      els.btnAscend.addEventListener('click', () => {
-        if (sendCommandToHost('MANUAL_ASCEND')) return;
-        manualAscend();
-      });
-      els.btnDescend.addEventListener('click', () => {
-        if (sendCommandToHost('MANUAL_DESCEND')) return;
-        manualDescend();
-      });
+      bindMomentaryButton(els.btnAscend, 'ASCEND');
+      bindMomentaryButton(els.btnDescend, 'DESCEND');
 
       els.nudgeButtons.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const dir = btn.getAttribute('data-nudge');
-          if (sendCommandToHost('MANUAL_MOVE', { dir })) return;
-          manualMove(dir);
-          addLog('AED DRONE', `Manual Nudge ${dir} → (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)})`, 'phone2');
-        });
+        const dir = btn.getAttribute('data-nudge');
+        bindMomentaryButton(btn, dir);
       });
 
+      window.addEventListener('pointerup', releaseAllManualInputs);
+      window.addEventListener('blur', releaseAllManualInputs);
+
       /**
-       * Keyboard WASD / Arrow / Q & E Support during Manual Mode
+       * Keyboard WASD / Arrow / Q & E Momentary Hold Support during Manual Mode
        */
+      function mapKeyToManualInput(key) {
+        if (key === 'w' || key === 'arrowup') return 'N';
+        if (key === 's' || key === 'arrowdown') return 'S';
+        if (key === 'd' || key === 'arrowright') return 'E';
+        if (key === 'a' || key === 'arrowleft') return 'W';
+        if (key === 'q') return 'ASCEND';
+        if (key === 'e') return 'DESCEND';
+        return null;
+      }
+
       window.addEventListener('keydown', (e) => {
         if (state.mode !== 'MANUAL') return;
-        // Ignore if typing inside an input box
         if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+        const inputKey = mapKeyToManualInput(e.key.toLowerCase());
+        if (inputKey) {
+          e.preventDefault();
+          if (!e.repeat) pressManualInput(inputKey);
+        }
+      });
 
-        const key = e.key.toLowerCase();
-        if (key === 'w' || key === 'arrowup') {
+      window.addEventListener('keyup', (e) => {
+        const inputKey = mapKeyToManualInput(e.key.toLowerCase());
+        if (inputKey) {
           e.preventDefault();
-          if (!sendCommandToHost('MANUAL_MOVE', { dir: 'N' })) manualMove('N');
-        } else if (key === 's' || key === 'arrowdown') {
-          e.preventDefault();
-          if (!sendCommandToHost('MANUAL_MOVE', { dir: 'S' })) manualMove('S');
-        } else if (key === 'd' || key === 'arrowright') {
-          e.preventDefault();
-          if (!sendCommandToHost('MANUAL_MOVE', { dir: 'E' })) manualMove('E');
-        } else if (key === 'a' || key === 'arrowleft') {
-          e.preventDefault();
-          if (!sendCommandToHost('MANUAL_MOVE', { dir: 'W' })) manualMove('W');
-        } else if (key === 'q') {
-          e.preventDefault();
-          if (!sendCommandToHost('MANUAL_ASCEND')) manualAscend();
-        } else if (key === 'e') {
-          e.preventDefault();
-          if (!sendCommandToHost('MANUAL_DESCEND')) manualDescend();
+          releaseManualInput(inputKey);
         }
       });
 
