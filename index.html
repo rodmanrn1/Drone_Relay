@@ -638,7 +638,49 @@
       let activeConn = null;
       let fallbackChannel = null;
       let geoWatchId = null;
+      let audioCtx = null;
+      let prevMode = 'IDLE';
       const activeManualInputs = new Set();
+
+      /**
+       * Synthesize 3 crisp arrival beeps using Web Audio API (no external audio files needed)
+       */
+      function unlockAudioContext() {
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return;
+          if (!audioCtx) audioCtx = new AudioContextClass();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (_) {}
+      }
+
+      function playArrivalThreeBeeps() {
+        try {
+          unlockAudioContext();
+          if (!audioCtx) return;
+          const now = audioCtx.currentTime;
+          for (let i = 0; i < 3; i++) {
+            const startTime = now + i * 0.19;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, startTime);
+
+            gain.gain.setValueAtTime(0.0001, startTime);
+            gain.gain.exponentialRampToValueAtTime(0.24, startTime + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.13);
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(startTime);
+            osc.stop(startTime + 0.14);
+          }
+        } catch (_) {}
+      }
+
+      // Unlock audio context on first user tap/click so mobile browsers allow arrival tones
+      window.addEventListener('pointerdown', unlockAudioContext, { passive: true });
+      window.addEventListener('keydown', unlockAudioContext, { passive: true });
 
       // DOM References
       const els = {
@@ -813,7 +855,11 @@
               els.clientPeerStatus.className = 'text-emerald-400 font-semibold';
               addLog('System', 'Paired with Host Device via local tab bridge!', 'phone2', true);
             } else if (msg.type === 'STATE_SYNC' && msg.payload) {
+              const wasArrived = state.mode === 'ARRIVED_WAIT';
               Object.assign(state, msg.payload);
+              if (!wasArrived && state.mode === 'ARRIVED_WAIT') {
+                playArrivalThreeBeeps();
+              }
               els.inputLat.value = state.targetLat.toFixed(4);
               els.inputLng.value = state.targetLng.toFixed(4);
               render();
@@ -1018,7 +1064,11 @@
             conn.on('data', (msg) => {
               if (!msg) return;
               if (msg.type === 'STATE_SYNC' && msg.payload) {
+                const wasArrived = state.mode === 'ARRIVED_WAIT';
                 Object.assign(state, msg.payload);
+                if (!wasArrived && state.mode === 'ARRIVED_WAIT') {
+                  playArrivalThreeBeeps();
+                }
                 els.inputLat.value = state.targetLat.toFixed(4);
                 els.inputLng.value = state.targetLng.toFixed(4);
                 render();
@@ -1377,6 +1427,7 @@
               state.mode = 'ARRIVED_WAIT';
               state.timerRemaining = state.timerDuration;
               recordTrailPoint(state.lat, state.lng);
+              playArrivalThreeBeeps();
               addLog('Host Phone', `Arrived over target (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}) at 120 ft.`, 'host');
               addLog('AED DRONE', `Automatic Street Descent timer started (${state.timerDuration}s).`, 'warn');
             } else {
