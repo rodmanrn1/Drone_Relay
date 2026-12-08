@@ -1282,8 +1282,18 @@
 
         // Crosswind Gust Drift while airborne
         if (state.windGustActive && state.altitude > 0 && !['LANDED', 'MISSION_COMPLETE'].includes(state.mode)) {
-          state.lat += (Math.sin(Date.now() / 600) * 0.000018);
-          state.lng += 0.000022;
+          const isHoveringOverTarget = ['ARRIVED_WAIT', 'AUTO_STREET_DESCENT'].includes(state.mode);
+          if (isHoveringOverTarget) {
+            // GPS position-hold station-keeping buffet around target when overhead (bounded oscillation)
+            const targetAnchorLat = state.targetLat;
+            const targetAnchorLng = state.targetLng;
+            state.lat = targetAnchorLat + Math.sin(Date.now() / 350) * 0.000045;
+            state.lng = targetAnchorLng + Math.cos(Date.now() / 420) * 0.000055;
+          } else {
+            // Noticeable crosswind push during transit, climb, RTH, and manual flight
+            state.lat += Math.sin(Date.now() / 500) * 0.000045;
+            state.lng += 0.000065;
+          }
           recordTrailPoint(state.lat, state.lng);
         }
 
