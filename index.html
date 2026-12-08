@@ -69,7 +69,7 @@
         <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs font-mono">
           <button id="role-split" type="button" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold transition cursor-pointer">Split Mock</button>
           <button id="role-host" type="button" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">Host Device</button>
-          <button id="role-client" type="button" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">2nd Phone</button>
+          <button id="role-client" type="button" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">AED DRONE</button>
         </div>
 
         <span id="global-mode-badge" class="px-3 py-1 rounded-full text-xs font-mono font-semibold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700">
@@ -78,36 +78,28 @@
       </div>
     </div>
 
-    <!-- WebRTC Live Device Pairing Bar (Visible in Host Device or 2nd Phone mode) -->
+    <!-- WebRTC Live Device Pairing Bar (Visible in Host Device or AED DRONE mode) -->
     <div id="webrtc-bar" class="hidden border-t border-slate-800/80 bg-slate-950/90 px-4 sm:px-6 py-2.5">
       <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
         <!-- Host Pairing View -->
         <div id="webrtc-host-controls" class="hidden flex flex-wrap items-center gap-3">
-          <span class="text-slate-400">HOST ROOM CODE:</span>
-          <span id="host-room-code" class="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold tracking-widest text-sm">----</span>
-          <button id="btn-copy-code" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">Copy Code</button>
+          <span class="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold tracking-wider">
+            AUTO-DISCOVERY HOST
+          </span>
           <span id="host-peer-status" class="text-amber-400 flex items-center gap-1.5">
             <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
-            Waiting for 2nd Phone to pair...
+            Broadcasting on default relay channel — waiting for AED DRONE...
           </span>
         </div>
 
-        <!-- Client (2nd Phone) Pairing View -->
+        <!-- Client (AED DRONE) Pairing View -->
         <div id="webrtc-client-controls" class="hidden flex flex-wrap items-center gap-2.5">
-          <label for="input-join-code" class="text-slate-400">ENTER HOST CODE:</label>
-          <input
-            id="input-join-code"
-            type="text"
-            maxlength="4"
-            placeholder="4821"
-            class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-center font-bold tracking-widest text-sky-300 uppercase focus:outline-none focus:border-sky-500"
-          />
-          <button id="btn-connect-host" type="button" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition cursor-pointer">Connect WebRTC</button>
-          <span id="client-peer-status" class="text-slate-400">Not connected</span>
+          <button id="btn-connect-host" type="button" class="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition cursor-pointer">Connect WebRTC</button>
+          <span id="client-peer-status" class="text-slate-400">Ready — click Connect WebRTC to pair</span>
         </div>
 
         <div class="text-[11px] text-slate-500">
-          Open this file on 2 phones/tabs → set one to <span class="text-emerald-400">Host Device</span> &amp; one to <span class="text-sky-400">2nd Phone</span>
+          Open on 2 phones → set one to <span class="text-emerald-400">Host Device</span> &amp; tap <span class="text-sky-400">Connect WebRTC</span> on AED DRONE
         </div>
       </div>
     </div>
@@ -115,60 +107,6 @@
 
   <!-- Main Content Container -->
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
-
-    <!-- 2D Tactical Map Visualization Section -->
-    <section class="bg-slate-900/95 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative">
-      <!-- Map Header Bar -->
-      <div class="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2.5">
-          <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
-          <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-200">2D Tactical Aerial &amp; Street Grid</h2>
-          <span id="map-hint-badge" class="hidden sm:inline-block text-[11px] font-mono px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
-            Click map while IDLE to set custom drop zone
-          </span>
-        </div>
-
-        <!-- Map View Controls -->
-        <div class="flex items-center gap-1.5">
-          <button id="btn-zoom-in" type="button" title="Zoom In" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-slate-200 border border-slate-700 transition cursor-pointer">+</button>
-          <button id="btn-zoom-out" type="button" title="Zoom Out" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-slate-200 border border-slate-700 transition cursor-pointer">−</button>
-          <button id="btn-recenter-map" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-slate-300 border border-slate-700 transition cursor-pointer">Reset View</button>
-        </div>
-      </div>
-
-      <!-- Responsive Canvas Container -->
-      <div id="map-wrapper" class="relative w-full h-[300px] sm:h-[350px] bg-slate-950 overflow-hidden">
-        <canvas id="tactical-map" class="block w-full h-full cursor-crosshair"></canvas>
-
-        <!-- Top-Left Map HUD Overlay -->
-        <div class="pointer-events-none absolute top-3 left-3 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-xl p-2.5 text-[11px] font-mono space-y-1 shadow-lg">
-          <div class="flex items-center justify-between gap-4">
-            <span class="text-slate-400">DRONE GPS:</span>
-            <span id="hud-gps" class="text-sky-300 font-semibold">38.3480, -81.6350</span>
-          </div>
-          <div class="flex items-center justify-between gap-4">
-            <span class="text-slate-400">DIST TO TGT:</span>
-            <span id="hud-dist" class="text-slate-200 font-semibold">949 ft (289 m)</span>
-          </div>
-          <div class="flex items-center justify-between gap-4">
-            <span class="text-slate-400">HDG / ALT:</span>
-            <span id="hud-hdg-alt" class="text-emerald-400 font-semibold">046° / 0 ft</span>
-          </div>
-        </div>
-
-        <!-- Bottom-Left Map Legend -->
-        <div class="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-3 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-xl px-3 py-1.5 text-[10px] font-mono text-slate-300">
-          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span> Home (H)</span>
-          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border-2 border-amber-400 inline-block"></span> Street Drop Zone</span>
-          <span class="flex items-center gap-1.5"><span class="w-3 h-0.5 bg-sky-400 inline-block"></span> Breadcrumb Trail</span>
-        </div>
-
-        <!-- Bottom-Right Manual Keyboard Hint (Visible in MANUAL mode) -->
-        <div id="hud-manual-keys" class="hidden pointer-events-none absolute bottom-3 right-3 bg-indigo-950/90 border border-indigo-500/50 rounded-xl px-3 py-1.5 text-[11px] font-mono text-indigo-200 shadow-lg">
-          Keys: <span class="font-bold text-white">WASD / Arrows</span> Move • <span class="font-bold text-white">Q/E</span> Alt
-        </div>
-      </div>
-    </section>
 
     <!-- Shared Flight & Altitude Telemetry Bar -->
     <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 shadow-xl">
@@ -320,13 +258,13 @@
               </button>
             </div>
             <p class="text-[10px] text-slate-400 leading-relaxed">
-              Test edge cases mid-flight: force 9% battery to trigger the 8% outboard landing beacon, simulate a 6s 2nd Phone signal blackout, or toggle crosswind drift.
+              Test edge cases mid-flight: force 9% battery to trigger the 8% outboard landing beacon, simulate a 6s AED DRONE signal blackout, or toggle crosswind drift.
             </p>
           </div>
         </div>
       </div>
 
-      <!-- RIGHT PANEL: 2nd Phone -->
+      <!-- RIGHT PANEL: AED DRONE -->
       <div id="panel-second-phone" class="bg-slate-900 border-2 border-slate-800 rounded-[2rem] p-3 shadow-2xl relative overflow-hidden">
         <!-- Phone Top Notch / Status Bar -->
         <div class="flex items-center justify-between px-4 pt-1 pb-3 text-[11px] font-mono text-slate-400 border-b border-slate-800/80">
@@ -338,11 +276,11 @@
           </div>
         </div>
 
-        <!-- 2nd Phone Screen Content -->
+        <!-- AED DRONE Screen Content -->
         <div class="p-4 space-y-4">
           <div class="flex items-center justify-between">
             <h2 class="text-lg font-bold text-white flex items-center gap-2">
-              <span>📱</span> 2nd Phone
+              <span>📱</span> AED DRONE
             </h2>
             <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-sky-500/15 text-sky-400 border border-sky-500/30">
               Relay Client
@@ -479,7 +417,7 @@
             </div>
           </div>
 
-          <!-- Low-Battery Outboard Emergency Landing Beacon Card (2nd Phone) -->
+          <!-- Low-Battery Outboard Emergency Landing Beacon Card (AED DRONE) -->
           <div id="low-batt-beacon-card" class="hidden bg-rose-500/15 border border-rose-500/50 rounded-xl p-3.5 space-y-1.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1.5">
@@ -522,7 +460,7 @@
           <div id="manual-control-pad" class="hidden bg-slate-950 border border-sky-500/40 rounded-xl p-3.5 space-y-3">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Manual Flight Deck</span>
-              <span class="text-[11px] font-mono text-slate-400">2nd Phone Active</span>
+              <span class="text-[11px] font-mono text-slate-400">AED DRONE Active</span>
             </div>
 
             <div class="grid grid-cols-2 gap-3 items-center">
@@ -559,6 +497,60 @@
 
     </section>
 
+    <!-- 2D Tactical Map Visualization Section (Positioned Below Phone Components) -->
+    <section class="bg-slate-900/95 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative">
+      <!-- Map Header Bar -->
+      <div class="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
+          <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-200">2D Tactical Aerial &amp; Street Grid</h2>
+          <span id="map-hint-badge" class="hidden sm:inline-block text-[11px] font-mono px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+            Click map while IDLE to set custom drop zone
+          </span>
+        </div>
+
+        <!-- Map View Controls -->
+        <div class="flex items-center gap-1.5">
+          <button id="btn-zoom-in" type="button" title="Zoom In" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-slate-200 border border-slate-700 transition cursor-pointer">+</button>
+          <button id="btn-zoom-out" type="button" title="Zoom Out" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-slate-200 border border-slate-700 transition cursor-pointer">−</button>
+          <button id="btn-recenter-map" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-slate-300 border border-slate-700 transition cursor-pointer">Reset View</button>
+        </div>
+      </div>
+
+      <!-- Responsive Canvas Container -->
+      <div id="map-wrapper" class="relative w-full h-[300px] sm:h-[350px] bg-slate-950 overflow-hidden">
+        <canvas id="tactical-map" class="block w-full h-full cursor-crosshair"></canvas>
+
+        <!-- Top-Left Map HUD Overlay -->
+        <div class="pointer-events-none absolute top-3 left-3 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-xl p-2.5 text-[11px] font-mono space-y-1 shadow-lg">
+          <div class="flex items-center justify-between gap-4">
+            <span class="text-slate-400">DRONE GPS:</span>
+            <span id="hud-gps" class="text-sky-300 font-semibold">38.3480, -81.6350</span>
+          </div>
+          <div class="flex items-center justify-between gap-4">
+            <span class="text-slate-400">DIST TO TGT:</span>
+            <span id="hud-dist" class="text-slate-200 font-semibold">949 ft (289 m)</span>
+          </div>
+          <div class="flex items-center justify-between gap-4">
+            <span class="text-slate-400">HDG / ALT:</span>
+            <span id="hud-hdg-alt" class="text-emerald-400 font-semibold">046° / 0 ft</span>
+          </div>
+        </div>
+
+        <!-- Bottom-Left Map Legend -->
+        <div class="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-3 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-xl px-3 py-1.5 text-[10px] font-mono text-slate-300">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span> Home (H)</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border-2 border-amber-400 inline-block"></span> Street Drop Zone</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-0.5 bg-sky-400 inline-block"></span> Breadcrumb Trail</span>
+        </div>
+
+        <!-- Bottom-Right Manual Keyboard Hint (Visible in MANUAL mode) -->
+        <div id="hud-manual-keys" class="hidden pointer-events-none absolute bottom-3 right-3 bg-indigo-950/90 border border-indigo-500/50 rounded-xl px-3 py-1.5 text-[11px] font-mono text-indigo-200 shadow-lg">
+          Keys: <span class="font-bold text-white">WASD / Arrows</span> Move • <span class="font-bold text-white">Q/E</span> Alt
+        </div>
+      </div>
+    </section>
+
     <!-- Bottom Relay Comms Log -->
     <section class="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
       <button
@@ -592,6 +584,7 @@
       const DEFAULT_TARGET_LNG = -81.6326;
       const CRUISE_ALT = 120; // feet
       const TICK_MS = 100;
+      const FIXED_HOST_PEER_ID = 'drone-relay-host-primary-v1';
 
       // Map Projection Constants (Centered around Charleston, WV corridor)
       const MAP_CENTER_LAT = 38.3489;
@@ -603,7 +596,6 @@
       const state = {
         deviceRole: 'SPLIT', // SPLIT | HOST | CLIENT
         webrtcConnected: false,
-        roomCode: '',
         mode: 'IDLE', // IDLE | TAKEOFF | EN_ROUTE | ARRIVED_WAIT | AUTO_STREET_DESCENT | MANUAL | LANDING_IMMEDIATE | LANDED | RTH_ASCEND | RTH_RETURN | RTH_LAND | MISSION_COMPLETE
         altitude: 0,
         speedMph: 0,
@@ -642,6 +634,7 @@
       let animFrameId = null;
       let peer = null;
       let activeConn = null;
+      let fallbackChannel = null;
       let geoWatchId = null;
 
       // DOM References
@@ -652,10 +645,7 @@
         webrtcBar: document.getElementById('webrtc-bar'),
         webrtcHostControls: document.getElementById('webrtc-host-controls'),
         webrtcClientControls: document.getElementById('webrtc-client-controls'),
-        hostRoomCode: document.getElementById('host-room-code'),
-        btnCopyCode: document.getElementById('btn-copy-code'),
         hostPeerStatus: document.getElementById('host-peer-status'),
-        inputJoinCode: document.getElementById('input-join-code'),
         btnConnectHost: document.getElementById('btn-connect-host'),
         clientPeerStatus: document.getElementById('client-peer-status'),
         phonesGrid: document.getElementById('phones-grid'),
@@ -757,7 +747,7 @@
         state.logCount += 1;
         els.logCount.textContent = state.logCount;
 
-        // Forward log entry to paired 2nd Phone if we are the Host
+        // Forward log entry to paired AED DRONE if we are the Host
         if (!fromRemote && state.deviceRole === 'HOST' && activeConn && activeConn.open) {
           activeConn.send({ type: 'LOG_EVENT', sender, message, tone });
         }
@@ -765,6 +755,7 @@
 
       /**
        * WebRTC PeerJS Initialization & Multi-Device Sync Engine
+       * (Includes automatic BroadcastChannel fallback when external WebSockets are blocked by Canvas sandbox)
        */
       function cleanupPeer() {
         if (activeConn) {
@@ -775,12 +766,65 @@
           try { peer.destroy(); } catch (_) {}
           peer = null;
         }
+        if (fallbackChannel) {
+          try { fallbackChannel.close(); } catch (_) {}
+          fallbackChannel = null;
+        }
         state.webrtcConnected = false;
       }
 
+      function setupFallbackChannel(isHost) {
+        if (typeof BroadcastChannel === 'undefined') return false;
+        if (fallbackChannel) {
+          try { fallbackChannel.close(); } catch (_) {}
+        }
+        fallbackChannel = new BroadcastChannel(FIXED_HOST_PEER_ID);
+
+        if (isHost) {
+          els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse"></span> Canvas Sandbox Local Bridge Active (Same-Browser Tabs)`;
+          els.hostPeerStatus.className = 'text-sky-400 flex items-center gap-1.5 font-semibold';
+          addLog('System', 'External WebSockets blocked in preview sandbox — using local BroadcastChannel bridge for multi-tab testing.', 'warn', true);
+
+          fallbackChannel.onmessage = (ev) => {
+            const msg = ev.data;
+            if (!msg) return;
+            if (msg.type === 'CLIENT_HELLO') {
+              state.webrtcConnected = true;
+              els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> AED DRONE Paired (Local Tab Bridge)`;
+              els.hostPeerStatus.className = 'text-emerald-400 flex items-center gap-1.5 font-semibold';
+              fallbackChannel.postMessage({ type: 'HOST_WELCOME' });
+              addLog('System', 'AED DRONE connected via local tab bridge!', 'host');
+              broadcastStateToClient();
+            } else if (msg.type === 'COMMAND') {
+              handleRemoteCommand(msg.cmdType, msg.data || {});
+            }
+          };
+        } else {
+          fallbackChannel.onmessage = (ev) => {
+            const msg = ev.data;
+            if (!msg) return;
+            if (msg.type === 'HOST_WELCOME') {
+              state.webrtcConnected = true;
+              els.clientPeerStatus.textContent = 'Connected to Host Device (Local Tab Bridge)';
+              els.clientPeerStatus.className = 'text-emerald-400 font-semibold';
+              addLog('System', 'Paired with Host Device via local tab bridge!', 'phone2', true);
+            } else if (msg.type === 'STATE_SYNC' && msg.payload) {
+              Object.assign(state, msg.payload);
+              els.inputLat.value = state.targetLat.toFixed(4);
+              els.inputLng.value = state.targetLng.toFixed(4);
+              render();
+            } else if (msg.type === 'LOG_EVENT') {
+              addLog(msg.sender, msg.message, msg.tone, true);
+            }
+          };
+          fallbackChannel.postMessage({ type: 'CLIENT_HELLO' });
+        }
+        return true;
+      }
+
       function broadcastStateToClient() {
-        if (state.deviceRole !== 'HOST' || !activeConn || !activeConn.open) return;
-        activeConn.send({
+        if (state.deviceRole !== 'HOST') return;
+        const packet = {
           type: 'STATE_SYNC',
           payload: {
             mode: state.mode,
@@ -804,7 +848,13 @@
             windGustActive: state.windGustActive,
             signalBlackoutRemaining: state.signalBlackoutRemaining,
           },
-        });
+        };
+        if (activeConn && activeConn.open) {
+          activeConn.send(packet);
+        }
+        if (fallbackChannel) {
+          fallbackChannel.postMessage(packet);
+        }
       }
 
       function sendCommandToHost(cmdType, data = {}) {
@@ -815,8 +865,10 @@
         if (state.deviceRole === 'CLIENT') {
           if (activeConn && activeConn.open) {
             activeConn.send({ type: 'COMMAND', cmdType, data });
+          } else if (fallbackChannel && state.webrtcConnected) {
+            fallbackChannel.postMessage({ type: 'COMMAND', cmdType, data });
           } else {
-            addLog('System', 'Not paired to a Host Device yet. Enter the 4-digit room code above.', 'warn', true);
+            addLog('System', 'Not paired to a Host Device yet. Click Connect WebRTC above.', 'warn', true);
           }
           return true;
         }
@@ -833,14 +885,14 @@
             executeSendLocation(data.lat, data.lng, data.timerDuration);
             break;
           case 'LAND_IMMEDIATELY':
-            triggerImmediateLanding(data.sourceLabel || 'Land Immediately (Remote 2nd Phone)');
+            triggerImmediateLanding(data.sourceLabel || 'Land Immediately (Remote AED DRONE)');
             break;
           case 'TAKE_MANUAL':
             executeTakeManual();
             break;
           case 'MANUAL_MOVE':
             manualMove(data.dir);
-            addLog('2nd Phone', `Remote Manual Nudge ${data.dir} → (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)})`, 'phone2');
+            addLog('AED DRONE', `Remote Manual Nudge ${data.dir} → (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)})`, 'phone2');
             break;
           case 'MANUAL_ASCEND':
             manualAscend();
@@ -858,7 +910,7 @@
               els.inputLat.value = state.targetLat.toFixed(4);
               els.inputLng.value = state.targetLng.toFixed(4);
               state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
-              addLog('2nd Phone', `Remote custom drop zone pinned: (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}).`, 'phone2');
+              addLog('AED DRONE', `Remote custom drop zone pinned: (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}).`, 'phone2');
               render();
               broadcastStateToClient();
             }
@@ -882,105 +934,109 @@
 
       function initHostPeer() {
         cleanupPeer();
-        const code = String(Math.floor(1000 + Math.random() * 9000));
-        state.roomCode = code;
-        els.hostRoomCode.textContent = code;
-        els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Waiting for 2nd Phone...`;
+        els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Broadcasting on default relay channel — waiting for AED DRONE...`;
         els.hostPeerStatus.className = 'text-amber-400 flex items-center gap-1.5';
 
         if (typeof Peer === 'undefined') {
-          els.hostPeerStatus.textContent = 'PeerJS library unavailable offline';
+          setupFallbackChannel(true);
           return;
         }
 
-        peer = new Peer(`drone-relay-host-${code}`);
-        peer.on('open', () => {
-          addLog('System', `WebRTC Host Room [${code}] ready. Enter this code on your 2nd Phone.`, 'host', true);
-        });
-
-        peer.on('connection', (conn) => {
-          activeConn = conn;
-          conn.on('open', () => {
-            state.webrtcConnected = true;
-            els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> 2nd Phone Paired (WebRTC Live)`;
-            els.hostPeerStatus.className = 'text-emerald-400 flex items-center gap-1.5 font-semibold';
-            addLog('System', '2nd Phone connected via WebRTC DataChannel!', 'host');
-            broadcastStateToClient();
+        try {
+          peer = new Peer(FIXED_HOST_PEER_ID);
+          peer.on('open', () => {
+            addLog('System', 'WebRTC Host channel live. Tap Connect WebRTC on AED DRONE.', 'host', true);
           });
 
-          conn.on('data', (msg) => {
-            if (msg && msg.type === 'COMMAND') {
-              handleRemoteCommand(msg.cmdType, msg.data || {});
-            }
+          peer.on('connection', (conn) => {
+            activeConn = conn;
+            conn.on('open', () => {
+              state.webrtcConnected = true;
+              els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> AED DRONE Paired (WebRTC Live)`;
+              els.hostPeerStatus.className = 'text-emerald-400 flex items-center gap-1.5 font-semibold';
+              addLog('System', 'AED DRONE connected via WebRTC DataChannel!', 'host');
+              broadcastStateToClient();
+            });
+
+            conn.on('data', (msg) => {
+              if (msg && msg.type === 'COMMAND') {
+                handleRemoteCommand(msg.cmdType, msg.data || {});
+              }
+            });
+
+            conn.on('close', () => {
+              state.webrtcConnected = false;
+              els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span> AED DRONE Disconnected`;
+              els.hostPeerStatus.className = 'text-rose-400 flex items-center gap-1.5';
+              addLog('System', 'AED DRONE WebRTC link closed.', 'warn', true);
+            });
           });
 
-          conn.on('close', () => {
-            state.webrtcConnected = false;
-            els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span> 2nd Phone Disconnected`;
-            els.hostPeerStatus.className = 'text-rose-400 flex items-center gap-1.5';
-            addLog('System', '2nd Phone WebRTC link closed.', 'warn', true);
+          peer.on('error', () => {
+            try { peer.destroy(); } catch (_) {}
+            peer = null;
+            setupFallbackChannel(true);
           });
-        });
-
-        peer.on('error', (err) => {
-          els.hostPeerStatus.textContent = `WebRTC Error: ${err.type}`;
-          els.hostPeerStatus.className = 'text-rose-400';
-        });
+        } catch (_) {
+          peer = null;
+          setupFallbackChannel(true);
+        }
       }
 
-      function connectClientToHost(codeInput) {
-        const cleanCode = (codeInput || '').trim();
-        if (cleanCode.length !== 4) {
-          els.clientPeerStatus.textContent = 'Enter a 4-digit code';
-          els.clientPeerStatus.className = 'text-amber-400';
-          return;
-        }
+      function connectClientToHost() {
         cleanupPeer();
-        els.clientPeerStatus.textContent = `Connecting to Room ${cleanCode}...`;
+        els.clientPeerStatus.textContent = 'Connecting to Host Device...';
         els.clientPeerStatus.className = 'text-sky-400';
 
         if (typeof Peer === 'undefined') {
-          els.clientPeerStatus.textContent = 'PeerJS library unavailable offline';
+          setupFallbackChannel(false);
           return;
         }
 
-        peer = new Peer();
-        peer.on('open', () => {
-          const conn = peer.connect(`drone-relay-host-${cleanCode}`, { reliable: true });
-          activeConn = conn;
+        try {
+          peer = new Peer();
+          peer.on('open', () => {
+            const conn = peer.connect(FIXED_HOST_PEER_ID, { reliable: true });
+            activeConn = conn;
 
-          conn.on('open', () => {
-            state.webrtcConnected = true;
-            state.roomCode = cleanCode;
-            els.clientPeerStatus.textContent = `Connected to Host [${cleanCode}]`;
-            els.clientPeerStatus.className = 'text-emerald-400 font-semibold';
-            addLog('System', `Paired with Host Device [${cleanCode}] over WebRTC!`, 'phone2', true);
+            conn.on('open', () => {
+              state.webrtcConnected = true;
+              els.clientPeerStatus.textContent = 'Connected to Host Device (WebRTC Live)';
+              els.clientPeerStatus.className = 'text-emerald-400 font-semibold';
+              addLog('System', 'Paired with Host Device over WebRTC!', 'phone2', true);
+            });
+
+            conn.on('data', (msg) => {
+              if (!msg) return;
+              if (msg.type === 'STATE_SYNC' && msg.payload) {
+                Object.assign(state, msg.payload);
+                els.inputLat.value = state.targetLat.toFixed(4);
+                els.inputLng.value = state.targetLng.toFixed(4);
+                render();
+              } else if (msg.type === 'LOG_EVENT') {
+                addLog(msg.sender, msg.message, msg.tone, true);
+              }
+            });
+
+            conn.on('close', () => {
+              state.webrtcConnected = false;
+              els.clientPeerStatus.textContent = 'Disconnected from Host';
+              els.clientPeerStatus.className = 'text-rose-400';
+              addLog('System', 'Lost WebRTC connection to Host Device.', 'danger', true);
+            });
           });
 
-          conn.on('data', (msg) => {
-            if (!msg) return;
-            if (msg.type === 'STATE_SYNC' && msg.payload) {
-              Object.assign(state, msg.payload);
-              els.inputLat.value = state.targetLat.toFixed(4);
-              els.inputLng.value = state.targetLng.toFixed(4);
-              render();
-            } else if (msg.type === 'LOG_EVENT') {
-              addLog(msg.sender, msg.message, msg.tone, true);
-            }
+          peer.on('error', () => {
+            try { peer.destroy(); } catch (_) {}
+            peer = null;
+            els.clientPeerStatus.textContent = 'WebSocket restricted in preview — switching to local tab bridge...';
+            setupFallbackChannel(false);
           });
-
-          conn.on('close', () => {
-            state.webrtcConnected = false;
-            els.clientPeerStatus.textContent = 'Disconnected from Host';
-            els.clientPeerStatus.className = 'text-rose-400';
-            addLog('System', 'Lost WebRTC connection to Host Device.', 'danger', true);
-          });
-        });
-
-        peer.on('error', (err) => {
-          els.clientPeerStatus.textContent = `Connection failed (${err.type})`;
-          els.clientPeerStatus.className = 'text-rose-400';
-        });
+        } catch (_) {
+          peer = null;
+          els.clientPeerStatus.textContent = 'WebSocket restricted in preview — switching to local tab bridge...';
+          setupFallbackChannel(false);
+        }
       }
 
       function setDeviceRole(newRole) {
@@ -1021,7 +1077,7 @@
           els.phonesGrid.className = 'grid grid-cols-1 max-w-2xl mx-auto gap-5 items-start';
           els.panelHostPhone.classList.add('hidden');
           els.panelSecondPhone.classList.remove('hidden');
-          els.clientPeerStatus.textContent = 'Enter 4-digit Host code to pair';
+          els.clientPeerStatus.textContent = 'Ready — click Connect WebRTC to pair';
           els.clientPeerStatus.className = 'text-slate-400';
         }
         render();
@@ -1148,7 +1204,7 @@
           els.step3PayloadCard.classList.add('hidden');
         }
 
-        // 8% Low-Battery Failsafe Beacon Card on 2nd Phone
+        // 8% Low-Battery Failsafe Beacon Card on AED DRONE
         if (state.lowBattFailsafeTriggered) {
           els.lowBattBeaconCard.classList.remove('hidden');
           els.lowBattBeaconCoords.textContent =
@@ -1212,7 +1268,7 @@
         // Handle Simulated 5G / WebRTC Signal Blackout Countdown
         if (state.signalBlackoutRemaining > 0) {
           state.signalBlackoutRemaining = Math.max(0, +(state.signalBlackoutRemaining - 0.1).toFixed(1));
-          // If 2nd Phone was in Manual Control when signal dropped, revert authority to Host Auto hover/countdown
+          // If AED DRONE was in Manual Control when signal dropped, revert authority to Host Auto hover/countdown
           if (state.mode === 'MANUAL') {
             state.mode = 'ARRIVED_WAIT';
             state.timerRemaining = state.timerDuration;
@@ -1247,7 +1303,7 @@
 
           addLog('System', `CRITICAL 8% BATTERY: Reached max outbound distance (${distRemFt} ft from target). Landing immediately @ ${coordStr}.`, 'danger');
           addLog('Host Phone', `Failsafe landing initiated @ GPS (${coordStr}).`, 'host');
-          addLog('2nd Phone', `Alert received: Drone landing at 8% battery @ GPS (${coordStr}).`, 'phone2');
+          addLog('AED DRONE', `Alert received: Drone landing at 8% battery @ GPS (${coordStr}).`, 'phone2');
 
           if (state.altitude <= 0) {
             state.altitude = 0;
@@ -1288,7 +1344,7 @@
               state.timerRemaining = state.timerDuration;
               recordTrailPoint(state.lat, state.lng);
               addLog('Host Phone', `Arrived over target (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}) at 120 ft.`, 'host');
-              addLog('2nd Phone', `Automatic Street Descent timer started (${state.timerDuration}s).`, 'warn');
+              addLog('AED DRONE', `Automatic Street Descent timer started (${state.timerDuration}s).`, 'warn');
             } else {
               const step = Math.min(distDeg, 0.00014);
               state.lat += (dLat / distDeg) * step;
@@ -1334,7 +1390,7 @@
               if (state.lowBattFailsafeTriggered) {
                 const coordStr = `${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
                 addLog('Host Phone', `8% Battery Failsafe Touchdown @ GPS (${coordStr}).`, 'danger');
-                addLog('2nd Phone', `Failsafe Touchdown Coordinates Locked: (${coordStr}).`, 'phone2');
+                addLog('AED DRONE', `Failsafe Touchdown Coordinates Locked: (${coordStr}).`, 'phone2');
               } else {
                 addLog('Host Phone', 'Immediate landing complete (0 ft).', 'host');
               }
@@ -1568,7 +1624,7 @@
         ctx.arc(targetPt.x, targetPt.y, 5, 0, Math.PI * 2);
         ctx.fill();
 
-        // Live 2nd Phone GPS Marker (when active)
+        // Live AED DRONE GPS Marker (when active)
         if (state.phoneGpsLat !== null && state.phoneGpsLng !== null) {
           const phonePt = latLngToCanvas(state.phoneGpsLat, state.phoneGpsLng);
           ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
@@ -1585,7 +1641,7 @@
           ctx.fillStyle = '#bae6fd';
           ctx.font = 'bold 10px JetBrains Mono, monospace';
           ctx.textAlign = 'left';
-          ctx.fillText('2ND PHONE GPS', phonePt.x + 12, phonePt.y + 3);
+          ctx.fillText('AED DRONE GPS', phonePt.x + 12, phonePt.y + 3);
         }
 
         // Drone Shadow / Altitude Halo Ring
@@ -1653,7 +1709,7 @@
         state.authority = 'Host Auto';
         state.mode = 'TAKEOFF';
 
-        addLog('2nd Phone', `Dispatched target GPS (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}) to Host.`, 'phone2');
+        addLog('AED DRONE', `Dispatched target GPS (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}) to Host.`, 'phone2');
         addLog('Host Phone', 'Target received via DJI Link. Initiating takeoff.', 'host');
         render();
         broadcastStateToClient();
@@ -1674,8 +1730,8 @@
         if (['IDLE', 'LANDED', 'MISSION_COMPLETE'].includes(state.mode)) return;
         state.timerRemaining = 0;
         state.mode = 'LANDING_IMMEDIATE';
-        state.authority = '2nd Phone Override';
-        addLog('2nd Phone', `${sourceLabel} — Canceling timers and commanding immediate vertical landing.`, 'danger');
+        state.authority = 'AED DRONE Override';
+        addLog('AED DRONE', `${sourceLabel} — Canceling timers and commanding immediate vertical landing.`, 'danger');
         render();
         broadcastStateToClient();
       }
@@ -1695,7 +1751,7 @@
       function executeConfirmDrop() {
         if (state.mode !== 'LANDED') return;
         state.payloadDelivered = true;
-        addLog('2nd Phone', 'Payload retrieval confirmed at street drop zone.', 'phone2');
+        addLog('AED DRONE', 'Payload retrieval confirmed at street drop zone.', 'phone2');
         startReturnToHome('Payload Confirmed');
         broadcastStateToClient();
       }
@@ -1712,8 +1768,8 @@
         if (['IDLE', 'LANDED', 'MISSION_COMPLETE', 'MANUAL'].includes(state.mode)) return;
         state.timerRemaining = 0;
         state.mode = 'MANUAL';
-        state.authority = '2nd Phone Override';
-        addLog('2nd Phone', 'Manual control override engaged. Automatic descent timer canceled.', 'phone2');
+        state.authority = 'AED DRONE Override';
+        addLog('AED DRONE', 'Manual control override engaged. Automatic descent timer canceled.', 'phone2');
         render();
         broadcastStateToClient();
       }
@@ -1747,7 +1803,7 @@
       function manualAscend() {
         if (state.mode !== 'MANUAL') return;
         state.altitude = Math.min(CRUISE_ALT, state.altitude + 10);
-        addLog('2nd Phone', `Manual Ascend → ${Math.round(state.altitude)} ft`, 'phone2');
+        addLog('AED DRONE', `Manual Ascend → ${Math.round(state.altitude)} ft`, 'phone2');
         render();
         broadcastStateToClient();
       }
@@ -1760,7 +1816,7 @@
           state.speedMph = 0;
           addLog('Host Phone', 'Manual descent reached ground (0 ft). Landed.', 'host');
         } else {
-          addLog('2nd Phone', `Manual Descend → ${Math.round(state.altitude)} ft`, 'phone2');
+          addLog('AED DRONE', `Manual Descend → ${Math.round(state.altitude)} ft`, 'phone2');
         }
         render();
         broadcastStateToClient();
@@ -1783,7 +1839,7 @@
           const dir = btn.getAttribute('data-nudge');
           if (sendCommandToHost('MANUAL_MOVE', { dir })) return;
           manualMove(dir);
-          addLog('2nd Phone', `Manual Nudge ${dir} → (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)})`, 'phone2');
+          addLog('AED DRONE', `Manual Nudge ${dir} → (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)})`, 'phone2');
         });
       });
 
@@ -1837,7 +1893,7 @@
         els.inputLng.value = state.targetLng.toFixed(4);
         state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
 
-        addLog('2nd Phone', `Custom drop zone pinned on map: (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}).`, 'phone2');
+        addLog('AED DRONE', `Custom drop zone pinned on map: (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}).`, 'phone2');
         render();
         broadcastStateToClient();
       });
@@ -1930,7 +1986,7 @@
       });
 
       /**
-       * Live 2nd Phone Hardware GPS ("Use My Live Phone GPS" & "Follow Me" Stream)
+       * Live AED DRONE Hardware GPS ("Use My Live Phone GPS" & "Follow Me" Stream)
        */
       function applyPhoneGpsCoords(lat, lng, accuracyMeters) {
         state.phoneGpsLat = Number(lat.toFixed(5));
@@ -1970,7 +2026,7 @@
           els.btnLiveGps.className = 'px-3 py-1.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-xs font-semibold text-white flex items-center gap-1.5 transition cursor-pointer';
           els.liveGpsStatus.textContent = 'GPS Hardware: Stopped';
           els.liveGpsStatus.className = 'text-[10px] font-mono text-slate-400';
-          addLog('2nd Phone', 'Live hardware GPS stream stopped.', 'phone2');
+          addLog('AED DRONE', 'Live hardware GPS stream stopped.', 'phone2');
           return;
         }
 
@@ -1985,7 +2041,7 @@
         els.btnLiveGps.className = 'px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-1.5 transition cursor-pointer';
         els.liveGpsStatus.textContent = 'Acquiring satellite / device GPS fix...';
         els.liveGpsStatus.className = 'text-[10px] font-mono text-amber-300 animate-pulse';
-        addLog('2nd Phone', 'Requesting live device GPS coordinates...', 'phone2');
+        addLog('AED DRONE', 'Requesting live device GPS coordinates...', 'phone2');
 
         geoWatchId = navigator.geolocation.watchPosition(
           (pos) => {
@@ -1994,7 +2050,7 @@
           (err) => {
             els.liveGpsStatus.textContent = `GPS Error (${err.message}) — Ensure HTTPS & Location Permission`;
             els.liveGpsStatus.className = 'text-[10px] font-mono text-rose-400';
-            addLog('2nd Phone', `Live GPS error: ${err.message}`, 'danger');
+            addLog('AED DRONE', `Live GPS error: ${err.message}`, 'danger');
           },
           { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
         );
@@ -2004,7 +2060,7 @@
       els.chkFollowMe.addEventListener('change', (e) => {
         state.followMeStream = e.target.checked;
         addLog(
-          '2nd Phone',
+          'AED DRONE',
           state.followMeStream
             ? 'Follow-Me dynamic target streaming ENABLED.'
             : 'Follow-Me dynamic target streaming PAUSED.',
@@ -2020,25 +2076,7 @@
       els.roleClient.addEventListener('click', () => setDeviceRole('CLIENT'));
 
       els.btnConnectHost.addEventListener('click', () => {
-        connectClientToHost(els.inputJoinCode.value);
-      });
-
-      els.inputJoinCode.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          connectClientToHost(els.inputJoinCode.value);
-        }
-      });
-
-      els.btnCopyCode.addEventListener('click', () => {
-        const temp = document.createElement('input');
-        temp.value = state.roomCode;
-        document.body.appendChild(temp);
-        temp.select();
-        document.execCommand('copy');
-        document.body.removeChild(temp);
-        els.btnCopyCode.textContent = 'Copied!';
-        setTimeout(() => { els.btnCopyCode.textContent = 'Copy Code'; }, 1500);
+        connectClientToHost();
       });
 
       /**
