@@ -284,6 +284,45 @@
               Reset Simulation
             </button>
           </div>
+
+          <!-- Host Stress-Test & Fault-Injection Panel -->
+          <div class="bg-slate-950/90 border border-amber-500/35 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                <span>⚡</span> Stress-Test &amp; Fault Injection
+              </span>
+              <span id="stress-status-pill" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">
+                NOMINAL
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                id="btn-stress-batt"
+                type="button"
+                class="py-2 px-2.5 rounded-lg font-mono font-semibold text-[11px] bg-rose-950/70 hover:bg-rose-900/80 text-rose-200 border border-rose-500/40 transition cursor-pointer"
+              >
+                🔋 Drop Batt → 9%
+              </button>
+              <button
+                id="btn-stress-signal"
+                type="button"
+                class="py-2 px-2.5 rounded-lg font-mono font-semibold text-[11px] bg-amber-950/70 hover:bg-amber-900/80 text-amber-200 border border-amber-500/40 transition cursor-pointer"
+              >
+                📡 Drop 5G Link (6s)
+              </button>
+              <button
+                id="btn-stress-wind"
+                type="button"
+                class="py-2 px-2.5 rounded-lg font-mono font-semibold text-[11px] bg-sky-950/70 hover:bg-sky-900/80 text-sky-200 border border-sky-500/40 transition cursor-pointer"
+              >
+                💨 Wind Gust: OFF
+              </button>
+            </div>
+            <p class="text-[10px] text-slate-400 leading-relaxed">
+              Test edge cases mid-flight: force 9% battery to trigger the 8% outboard landing beacon, simulate a 6s 2nd Phone signal blackout, or toggle crosswind drift.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -347,6 +386,26 @@
                   value="-81.6326"
                   class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
                 />
+              </div>
+            </div>
+
+            <!-- Live Phone Hardware GPS ("Follow Me" / Real Geolocation) -->
+            <div class="bg-slate-900/90 border border-sky-500/30 rounded-lg p-2.5 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  id="btn-live-gps"
+                  type="button"
+                  class="px-3 py-1.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-xs font-semibold text-white flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <span>📍</span> <span id="btn-live-gps-label">Use My Live Phone GPS</span>
+                </button>
+                <label class="flex items-center gap-1.5 text-[11px] font-mono text-slate-300 cursor-pointer select-none">
+                  <input id="chk-follow-me" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-sky-500 focus:ring-0" />
+                  <span>Follow Me Stream</span>
+                </label>
+              </div>
+              <div id="live-gps-status" class="text-[10px] font-mono text-slate-400">
+                GPS Hardware: Idle (requires HTTPS on mobile)
               </div>
             </div>
 
@@ -569,12 +628,21 @@
         panX: 0,
         panY: 0,
         rotorAngle: 0,
+        // Live Phone GPS & Stress-Test Flags
+        liveGpsActive: false,
+        followMeStream: false,
+        phoneGpsLat: null,
+        phoneGpsLng: null,
+        phoneGpsAccuracy: null,
+        windGustActive: false,
+        signalBlackoutRemaining: 0,
       };
 
       let simInterval = null;
       let animFrameId = null;
       let peer = null;
       let activeConn = null;
+      let geoWatchId = null;
 
       // DOM References
       const els = {
@@ -620,10 +688,18 @@
         hostTargetGps: document.getElementById('host-target-gps'),
         hostAuthority: document.getElementById('host-authority'),
         btnReset: document.getElementById('btn-reset'),
+        stressStatusPill: document.getElementById('stress-status-pill'),
+        btnStressBatt: document.getElementById('btn-stress-batt'),
+        btnStressSignal: document.getElementById('btn-stress-signal'),
+        btnStressWind: document.getElementById('btn-stress-wind'),
 
         timerDurationSelect: document.getElementById('timer-duration-select'),
         inputLat: document.getElementById('input-lat'),
         inputLng: document.getElementById('input-lng'),
+        btnLiveGps: document.getElementById('btn-live-gps'),
+        btnLiveGpsLabel: document.getElementById('btn-live-gps-label'),
+        chkFollowMe: document.getElementById('chk-follow-me'),
+        liveGpsStatus: document.getElementById('live-gps-status'),
         btnSendLocation: document.getElementById('btn-send-location'),
         descentTimerCard: document.getElementById('descent-timer-card'),
         timerCountdownText: document.getElementById('timer-countdown-text'),
@@ -725,11 +801,17 @@
             timerRemaining: state.timerRemaining,
             authority: state.authority,
             trail: state.trail.slice(-120),
+            windGustActive: state.windGustActive,
+            signalBlackoutRemaining: state.signalBlackoutRemaining,
           },
         });
       }
 
       function sendCommandToHost(cmdType, data = {}) {
+        if (state.signalBlackoutRemaining > 0) {
+          addLog('System', `Command [${cmdType}] dropped — 5G/WebRTC signal blackout active (${state.signalBlackoutRemaining.toFixed(1)}s left).`, 'danger', true);
+          return true;
+        }
         if (state.deviceRole === 'CLIENT') {
           if (activeConn && activeConn.open) {
             activeConn.send({ type: 'COMMAND', cmdType, data });
@@ -742,6 +824,10 @@
       }
 
       function handleRemoteCommand(cmdType, data) {
+        if (state.signalBlackoutRemaining > 0) {
+          addLog('Host Phone', `Ignored packet [${cmdType}] during simulated 5G link blackout.`, 'warn');
+          return;
+        }
         switch (cmdType) {
           case 'SEND_LOCATION':
             executeSendLocation(data.lat, data.lng, data.timerDuration);
@@ -776,6 +862,20 @@
               render();
               broadcastStateToClient();
             }
+            break;
+          case 'LIVE_GPS_UPDATE':
+            state.phoneGpsLat = data.lat;
+            state.phoneGpsLng = data.lng;
+            state.phoneGpsAccuracy = data.accuracy;
+            if (state.mode === 'IDLE' || data.followMe) {
+              state.targetLat = data.lat;
+              state.targetLng = data.lng;
+              els.inputLat.value = state.targetLat.toFixed(5);
+              els.inputLng.value = state.targetLng.toFixed(5);
+              state.heading = calcHeading(state.lat, state.lng, state.targetLat, state.targetLng);
+            }
+            render();
+            broadcastStateToClient();
             break;
         }
       }
@@ -973,7 +1073,9 @@
 
         // Host Phone Status Text
         let statusMsg = `Status: Idle on ground (${altRounded} ft)`;
-        if (state.lowBattFailsafeTriggered && state.mode === 'LANDED') {
+        if (state.signalBlackoutRemaining > 0) {
+          statusMsg = `5G LINK LOST (${state.signalBlackoutRemaining.toFixed(1)}s) • ${state.mode}`;
+        } else if (state.lowBattFailsafeTriggered && state.mode === 'LANDED') {
           statusMsg = `LOW BATT (8%) LANDED @ ${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
         } else if (state.lowBattFailsafeTriggered && state.mode === 'LANDING_IMMEDIATE') {
           statusMsg = `CRITICAL 8% BATT: Emergency Landing (${altRounded} ft)`;
@@ -991,11 +1093,32 @@
 
         els.hostStatusText.textContent = statusMsg;
         els.hostAlt.textContent = `${altRounded} ft • ${Math.round(state.speedMph)} mph`;
-        els.hostBattSig.textContent = `${Math.round(state.battery)}% • 5/5`;
+        const sigBars = state.signalBlackoutRemaining > 0 ? '0/5 (LOST)' : '5/5';
+        els.hostBattSig.textContent = `${Math.round(state.battery)}% • ${sigBars}`;
         els.hostBattSig.className = `text-base sm:text-lg font-mono font-bold mt-0.5 ${
-          state.battery <= 12 ? 'text-rose-400 animate-pulse' : 'text-emerald-400'
+          state.battery <= 12 || state.signalBlackoutRemaining > 0 ? 'text-rose-400 animate-pulse' : 'text-emerald-400'
         }`;
         els.hostGps.textContent = `${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
+
+        // Stress-Test Status & Button Labels
+        els.btnStressWind.textContent = state.windGustActive ? '💨 Wind Gust: ON' : '💨 Wind Gust: OFF';
+        els.btnStressWind.className = state.windGustActive
+          ? 'py-2 px-2.5 rounded-lg font-mono font-semibold text-[11px] bg-sky-600 text-white border border-sky-400 transition cursor-pointer'
+          : 'py-2 px-2.5 rounded-lg font-mono font-semibold text-[11px] bg-sky-950/70 hover:bg-sky-900/80 text-sky-200 border border-sky-500/40 transition cursor-pointer';
+
+        if (state.signalBlackoutRemaining > 0) {
+          els.stressStatusPill.textContent = `LINK DROP ${state.signalBlackoutRemaining.toFixed(1)}s`;
+          els.stressStatusPill.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 animate-pulse';
+        } else if (state.windGustActive) {
+          els.stressStatusPill.textContent = 'CROSSWIND ACTIVE';
+          els.stressStatusPill.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40';
+        } else if (state.battery <= 9) {
+          els.stressStatusPill.textContent = 'LOW BATT TEST';
+          els.stressStatusPill.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40';
+        } else {
+          els.stressStatusPill.textContent = 'NOMINAL';
+          els.stressStatusPill.className = 'text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700';
+        }
         const activeDestLat = ['RTH_ASCEND', 'RTH_RETURN', 'RTH_LAND', 'MISSION_COMPLETE'].includes(state.mode) ? HOME_LAT : state.targetLat;
         const activeDestLng = ['RTH_ASCEND', 'RTH_RETURN', 'RTH_LAND', 'MISSION_COMPLETE'].includes(state.mode) ? HOME_LNG : state.targetLng;
         els.hostTargetGps.textContent = `${activeDestLat.toFixed(4)}, ${activeDestLng.toFixed(4)}`;
@@ -1084,6 +1207,28 @@
       function tick() {
         if (state.deviceRole === 'CLIENT') {
           return;
+        }
+
+        // Handle Simulated 5G / WebRTC Signal Blackout Countdown
+        if (state.signalBlackoutRemaining > 0) {
+          state.signalBlackoutRemaining = Math.max(0, +(state.signalBlackoutRemaining - 0.1).toFixed(1));
+          // If 2nd Phone was in Manual Control when signal dropped, revert authority to Host Auto hover/countdown
+          if (state.mode === 'MANUAL') {
+            state.mode = 'ARRIVED_WAIT';
+            state.timerRemaining = state.timerDuration;
+            state.authority = 'Host Failsafe (Link Lost)';
+            addLog('Host Phone', `5G link lost during Manual Control! Reverting to Host Auto & starting ${state.timerDuration}s street descent timer.`, 'danger');
+          }
+          if (state.signalBlackoutRemaining === 0) {
+            addLog('System', '5G / WebRTC relay link restored.', 'host');
+          }
+        }
+
+        // Crosswind Gust Drift while airborne
+        if (state.windGustActive && state.altitude > 0 && !['LANDED', 'MISSION_COMPLETE'].includes(state.mode)) {
+          state.lat += (Math.sin(Date.now() / 600) * 0.000018);
+          state.lng += 0.000022;
+          recordTrailPoint(state.lat, state.lng);
         }
 
         // Gentle battery drain while airborne
@@ -1423,6 +1568,26 @@
         ctx.arc(targetPt.x, targetPt.y, 5, 0, Math.PI * 2);
         ctx.fill();
 
+        // Live 2nd Phone GPS Marker (when active)
+        if (state.phoneGpsLat !== null && state.phoneGpsLng !== null) {
+          const phonePt = latLngToCanvas(state.phoneGpsLat, state.phoneGpsLng);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.7)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(phonePt.x, phonePt.y, 9 + pulse * 4, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = '#0ea5e9';
+          ctx.beginPath();
+          ctx.arc(phonePt.x, phonePt.y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = '#bae6fd';
+          ctx.font = 'bold 10px JetBrains Mono, monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText('2ND PHONE GPS', phonePt.x + 12, phonePt.y + 3);
+        }
+
         // Drone Shadow / Altitude Halo Ring
         const altScale = 1 + (state.altitude / CRUISE_ALT) * 0.45;
         ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
@@ -1720,6 +1885,8 @@
         state.rthStartLng = DEFAULT_TARGET_LNG;
         state.payloadDelivered = false;
         state.lowBattFailsafeTriggered = false;
+        state.windGustActive = false;
+        state.signalBlackoutRemaining = 0;
         state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
         state.progress = 0;
         state.trail = [{ lat: HOME_LAT, lng: HOME_LNG }];
@@ -1729,6 +1896,120 @@
         addLog('Host Phone', 'Simulation reset. Drone returned to Home (0 ft) and trails cleared.', 'info');
         render();
         broadcastStateToClient();
+      });
+
+      /**
+       * Stress-Test & Fault-Injection Handlers (Host Phone)
+       */
+      els.btnStressBatt.addEventListener('click', () => {
+        if (state.deviceRole === 'CLIENT') return;
+        state.battery = 9.0;
+        addLog('Host Phone', 'STRESS TEST: Battery forced to 9%. Failsafe outboard landing will trigger at 8%.', 'warn');
+        render();
+        broadcastStateToClient();
+      });
+
+      els.btnStressSignal.addEventListener('click', () => {
+        if (state.deviceRole === 'CLIENT') return;
+        state.signalBlackoutRemaining = 6.0;
+        addLog('Host Phone', 'STRESS TEST: Simulated 6.0s 5G / WebRTC link blackout initiated!', 'danger');
+        render();
+        broadcastStateToClient();
+      });
+
+      els.btnStressWind.addEventListener('click', () => {
+        if (state.deviceRole === 'CLIENT') return;
+        state.windGustActive = !state.windGustActive;
+        addLog(
+          'Host Phone',
+          state.windGustActive ? 'STRESS TEST: Crosswind gust drift ENABLED.' : 'STRESS TEST: Crosswind gust drift CLEARED.',
+          state.windGustActive ? 'warn' : 'info'
+        );
+        render();
+        broadcastStateToClient();
+      });
+
+      /**
+       * Live 2nd Phone Hardware GPS ("Use My Live Phone GPS" & "Follow Me" Stream)
+       */
+      function applyPhoneGpsCoords(lat, lng, accuracyMeters) {
+        state.phoneGpsLat = Number(lat.toFixed(5));
+        state.phoneGpsLng = Number(lng.toFixed(5));
+        state.phoneGpsAccuracy = Math.round(accuracyMeters || 0);
+
+        els.liveGpsStatus.textContent = `Live GPS Lock: ${state.phoneGpsLat.toFixed(5)}, ${state.phoneGpsLng.toFixed(5)} (±${state.phoneGpsAccuracy}m)`;
+        els.liveGpsStatus.className = 'text-[10px] font-mono text-emerald-400';
+
+        const shouldUpdateTarget = state.mode === 'IDLE' || state.followMeStream;
+        if (shouldUpdateTarget) {
+          state.targetLat = state.phoneGpsLat;
+          state.targetLng = state.phoneGpsLng;
+          els.inputLat.value = state.targetLat.toFixed(5);
+          els.inputLng.value = state.targetLng.toFixed(5);
+          state.heading = calcHeading(state.lat, state.lng, state.targetLat, state.targetLng);
+        }
+
+        if (!sendCommandToHost('LIVE_GPS_UPDATE', {
+          lat: state.phoneGpsLat,
+          lng: state.phoneGpsLng,
+          accuracy: state.phoneGpsAccuracy,
+          followMe: state.followMeStream,
+        })) {
+          render();
+        }
+      }
+
+      function toggleLivePhoneGps() {
+        if (state.liveGpsActive) {
+          if (geoWatchId !== null && navigator.geolocation) {
+            navigator.geolocation.clearWatch(geoWatchId);
+            geoWatchId = null;
+          }
+          state.liveGpsActive = false;
+          els.btnLiveGpsLabel.textContent = 'Use My Live Phone GPS';
+          els.btnLiveGps.className = 'px-3 py-1.5 rounded-lg bg-sky-600/90 hover:bg-sky-500 text-xs font-semibold text-white flex items-center gap-1.5 transition cursor-pointer';
+          els.liveGpsStatus.textContent = 'GPS Hardware: Stopped';
+          els.liveGpsStatus.className = 'text-[10px] font-mono text-slate-400';
+          addLog('2nd Phone', 'Live hardware GPS stream stopped.', 'phone2');
+          return;
+        }
+
+        if (!('geolocation' in navigator)) {
+          els.liveGpsStatus.textContent = 'Geolocation API not supported in this browser.';
+          els.liveGpsStatus.className = 'text-[10px] font-mono text-rose-400';
+          return;
+        }
+
+        state.liveGpsActive = true;
+        els.btnLiveGpsLabel.textContent = 'Stop Live GPS';
+        els.btnLiveGps.className = 'px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center gap-1.5 transition cursor-pointer';
+        els.liveGpsStatus.textContent = 'Acquiring satellite / device GPS fix...';
+        els.liveGpsStatus.className = 'text-[10px] font-mono text-amber-300 animate-pulse';
+        addLog('2nd Phone', 'Requesting live device GPS coordinates...', 'phone2');
+
+        geoWatchId = navigator.geolocation.watchPosition(
+          (pos) => {
+            applyPhoneGpsCoords(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
+          },
+          (err) => {
+            els.liveGpsStatus.textContent = `GPS Error (${err.message}) — Ensure HTTPS & Location Permission`;
+            els.liveGpsStatus.className = 'text-[10px] font-mono text-rose-400';
+            addLog('2nd Phone', `Live GPS error: ${err.message}`, 'danger');
+          },
+          { enableHighAccuracy: true, maximumAge: 1000, timeout: 10000 }
+        );
+      }
+
+      els.btnLiveGps.addEventListener('click', toggleLivePhoneGps);
+      els.chkFollowMe.addEventListener('change', (e) => {
+        state.followMeStream = e.target.checked;
+        addLog(
+          '2nd Phone',
+          state.followMeStream
+            ? 'Follow-Me dynamic target streaming ENABLED.'
+            : 'Follow-Me dynamic target streaming PAUSED.',
+          'phone2'
+        );
       });
 
       /**
