@@ -513,14 +513,14 @@
         <div class="flex items-center gap-1.5">
           <button id="btn-zoom-in" type="button" title="Zoom In" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-slate-200 border border-slate-700 transition cursor-pointer">+</button>
           <button id="btn-zoom-out" type="button" title="Zoom Out" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-slate-200 border border-slate-700 transition cursor-pointer">−</button>
+          <button id="btn-fit-route" type="button" title="Fit Full Route" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-sky-300 border border-slate-700 transition cursor-pointer">Fit Route</button>
           <button id="btn-recenter-map" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-slate-300 border border-slate-700 transition cursor-pointer">Reset View</button>
         </div>
       </div>
 
       <!-- Responsive Canvas Container -->
       <div id="map-wrapper" class="relative w-full h-[300px] sm:h-[350px] bg-slate-950 overflow-hidden">
-        <canvas id="tactical-map" class="block w-full h-full cursor-crosshair"></canvas>
-
+        <canvas id="tactical-map" class="block w-full h-full cursor-grab active:cursor-grabbing"></canvas>
         <!-- Top-Left Map HUD Overlay -->
         <div class="pointer-events-none absolute top-3 left-3 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-xl p-2.5 text-[11px] font-mono space-y-1 shadow-lg">
           <div class="flex items-center justify-between gap-4">
@@ -605,6 +605,8 @@
         lng: HOME_LNG,
         targetLat: DEFAULT_TARGET_LAT,
         targetLng: DEFAULT_TARGET_LNG,
+        manualHoldLat: DEFAULT_TARGET_LAT,
+        manualHoldLng: DEFAULT_TARGET_LNG,
         rthStartLat: DEFAULT_TARGET_LAT,
         rthStartLng: DEFAULT_TARGET_LNG,
         payloadDelivered: false,
@@ -658,6 +660,7 @@
         mapHintBadge: document.getElementById('map-hint-badge'),
         btnZoomIn: document.getElementById('btn-zoom-in'),
         btnZoomOut: document.getElementById('btn-zoom-out'),
+        btnFitRoute: document.getElementById('btn-fit-route'),
         btnRecenterMap: document.getElementById('btn-recenter-map'),
         hudGps: document.getElementById('hud-gps'),
         hudDist: document.getElementById('hud-dist'),
@@ -1289,16 +1292,31 @@
         // Crosswind Gust Drift while airborne
         if (state.windGustActive && state.altitude > 0 && !['LANDED', 'MISSION_COMPLETE'].includes(state.mode)) {
           const isHoveringOverTarget = ['ARRIVED_WAIT', 'AUTO_STREET_DESCENT'].includes(state.mode);
+          const isVerticalLanding = ['LANDING_IMMEDIATE', 'RTH_LAND'].includes(state.mode);
+          const isManualHovering = state.mode === 'MANUAL' && activeManualInputs.size === 0;
           if (isHoveringOverTarget) {
-            // GPS position-hold station-keeping buffet around target when overhead (bounded oscillation)
-            const targetAnchorLat = state.targetLat;
-            const targetAnchorLng = state.targetLng;
-            state.lat = targetAnchorLat + Math.sin(Date.now() / 350) * 0.000045;
-            state.lng = targetAnchorLng + Math.cos(Date.now() / 420) * 0.000055;
+            // GPS position-hold station-keeping buffet around target when overhead (tighter as altitude lowers)
+            const altFactor = Math.max(0.15, state.altitude / CRUISE_ALT);
+            state.lat = state.targetLat + Math.sin(Date.now() / 350) * 0.00003 * altFactor;
+            state.lng = state.targetLng + Math.cos(Date.now() / 420) * 0.00004 * altFactor;
+          } else if (isManualHovering) {
+            // GPS hover hold around manual anchor position when sticks are released
+            const altFactor = Math.max(0.15, state.altitude / CRUISE_ALT);
+            state.lat = state.manualHoldLat + Math.sin(Date.now() / 350) * 0.000025 * altFactor;
+            state.lng = state.manualHoldLng + Math.cos(Date.now() / 420) * 0.00003 * altFactor;
+          } else if (isVerticalLanding) {
+            // Minimal precision touchdown micro-sway during vertical landing so drone doesn't drift off pad
+            const altFactor = Math.max(0.05, state.altitude / CRUISE_ALT);
+            state.lat += Math.sin(Date.now() / 300) * 0.000005 * altFactor;
+            state.lng += Math.cos(Date.now() / 300) * 0.000006 * altFactor;
           } else {
-            // Noticeable crosswind push during transit, climb, RTH, and manual flight
+            // Noticeable crosswind push during transit, climb, RTH, and active manual steering
             state.lat += Math.sin(Date.now() / 500) * 0.000045;
             state.lng += 0.000065;
+            if (state.mode === 'MANUAL') {
+              state.manualHoldLat = state.lat;
+              state.manualHoldLng = state.lng;
+            }
           }
           recordTrailPoint(state.lat, state.lng);
         }
@@ -1799,6 +1817,8 @@
         activeManualInputs.clear();
         state.timerRemaining = 0;
         state.mode = 'MANUAL';
+        state.manualHoldLat = state.lat;
+        state.manualHoldLng = state.lng;
         state.speedMph = 0;
         state.authority = 'AED DRONE Override';
         addLog('AED DRONE', 'Manual control override engaged (momentary hold controls active).', 'phone2');
@@ -1888,6 +1908,8 @@
 
         state.lat += dLat;
         state.lng += dLng;
+        state.manualHoldLat = state.lat;
+        state.manualHoldLng = state.lng;
         state.speedMph = 14;
         recordTrailPoint(state.lat, state.lng);
       }
@@ -1954,29 +1976,101 @@
       });
 
       /**
-       * Interactive 2D Map Click (Set Custom Drop Zone while IDLE) & Zoom/Pan Controls
+       * Interactive 2D Map Pan (Drag), Click (Set Custom Drop Zone while IDLE), & Zoom/Fit Controls
        */
-      els.canvas.addEventListener('click', (e) => {
-        if (state.mode !== 'IDLE') return;
+      let isDraggingMap = false;
+      let dragMoved = false;
+      let lastDragX = 0;
+      let lastDragY = 0;
+
+      function fitMapToRoute() {
         const rect = els.canvas.getBoundingClientRect();
-        const clickX = e.clientX - rect.left;
-        const clickY = e.clientY - rect.top;
-        const coords = canvasToLatLng(clickX, clickY);
+        if (!rect.width || !rect.height) return;
 
-        const nextLat = Number(coords.lat.toFixed(4));
-        const nextLng = Number(coords.lng.toFixed(4));
-        if (sendCommandToHost('PIN_TARGET', { lat: nextLat, lng: nextLng })) return;
+        const points = [
+          { lat: HOME_LAT, lng: HOME_LNG },
+          { lat: state.targetLat, lng: state.targetLng },
+          { lat: state.lat, lng: state.lng },
+        ];
+        if (state.phoneGpsLat !== null && state.phoneGpsLng !== null) {
+          points.push({ lat: state.phoneGpsLat, lng: state.phoneGpsLng });
+        }
 
-        state.targetLat = nextLat;
-        state.targetLng = nextLng;
-        els.inputLat.value = state.targetLat.toFixed(4);
-        els.inputLng.value = state.targetLng.toFixed(4);
-        state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
+        let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+        points.forEach((p) => {
+          if (p.lat < minLat) minLat = p.lat;
+          if (p.lat > maxLat) maxLat = p.lat;
+          if (p.lng < minLng) minLng = p.lng;
+          if (p.lng > maxLng) maxLng = p.lng;
+        });
 
-        addLog('AED DRONE', `Custom drop zone pinned on map: (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}).`, 'phone2');
-        render();
-        broadcastStateToClient();
+        const midLat = (minLat + maxLat) / 2;
+        const midLng = (minLng + maxLng) / 2;
+        const spanFtX = Math.max(400, (maxLng - minLng) * FT_PER_DEG_LNG);
+        const spanFtY = Math.max(400, (maxLat - minLat) * FT_PER_DEG_LAT);
+
+        const padFactor = 0.68; // leave comfortable margin around markers
+        const zoomX = (rect.width * padFactor) / (spanFtX * 0.24);
+        const zoomY = (rect.height * padFactor) / (spanFtY * 0.24);
+        state.mapZoom = Math.min(2.5, Math.max(0.05, Math.min(zoomX, zoomY)));
+
+        const pxPerFt = 0.24 * state.mapZoom;
+        state.panX = -(midLng - MAP_CENTER_LNG) * FT_PER_DEG_LNG * pxPerFt;
+        state.panY = (midLat - MAP_CENTER_LAT) * FT_PER_DEG_LAT * pxPerFt;
+      }
+
+      els.canvas.addEventListener('pointerdown', (e) => {
+        isDraggingMap = true;
+        dragMoved = false;
+        lastDragX = e.clientX;
+        lastDragY = e.clientY;
+        els.canvas.setPointerCapture(e.pointerId);
       });
+
+      els.canvas.addEventListener('pointermove', (e) => {
+        if (!isDraggingMap) return;
+        const dx = e.clientX - lastDragX;
+        const dy = e.clientY - lastDragY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragMoved = true;
+        state.panX += dx;
+        state.panY += dy;
+        lastDragX = e.clientX;
+        lastDragY = e.clientY;
+      });
+
+      els.canvas.addEventListener('pointerup', (e) => {
+        if (!isDraggingMap) return;
+        isDraggingMap = false;
+        try { els.canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+
+        // Only treat as a map pin click if user didn't drag-pan the map
+        if (!dragMoved && state.mode === 'IDLE') {
+          const rect = els.canvas.getBoundingClientRect();
+          const clickX = e.clientX - rect.left;
+          const clickY = e.clientY - rect.top;
+          const coords = canvasToLatLng(clickX, clickY);
+
+          const nextLat = Number(coords.lat.toFixed(4));
+          const nextLng = Number(coords.lng.toFixed(4));
+          if (sendCommandToHost('PIN_TARGET', { lat: nextLat, lng: nextLng })) return;
+
+          state.targetLat = nextLat;
+          state.targetLng = nextLng;
+          els.inputLat.value = state.targetLat.toFixed(4);
+          els.inputLng.value = state.targetLng.toFixed(4);
+          state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
+
+          addLog('AED DRONE', `Custom drop zone pinned on map: (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}).`, 'phone2');
+          render();
+          broadcastStateToClient();
+        }
+      });
+
+      els.canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.2 : 0.82;
+        state.mapZoom = Math.min(4.0, Math.max(0.05, +(state.mapZoom * factor).toFixed(3)));
+      }, { passive: false });
 
       // Keep inputs synced if user edits target coordinates manually while IDLE
       [els.inputLat, els.inputLng].forEach((inp) => {
@@ -1994,12 +2088,14 @@
       });
 
       els.btnZoomIn.addEventListener('click', () => {
-        state.mapZoom = Math.min(2.8, +(state.mapZoom + 0.25).toFixed(2));
+        state.mapZoom = Math.min(4.0, +(state.mapZoom * 1.35).toFixed(3));
       });
 
       els.btnZoomOut.addEventListener('click', () => {
-        state.mapZoom = Math.max(0.5, +(state.mapZoom - 0.25).toFixed(2));
+        state.mapZoom = Math.max(0.05, +(state.mapZoom * 0.7).toFixed(3));
       });
+
+      els.btnFitRoute.addEventListener('click', fitMapToRoute);
 
       els.btnRecenterMap.addEventListener('click', () => {
         state.mapZoom = 1.0;
