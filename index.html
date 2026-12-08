@@ -1,0 +1,1789 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Drone Relay Simulator — Split-Screen Tactical Console</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- PeerJS for Serverless WebRTC P2P DataChannels -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    /* Custom scrollbar for comms log */
+    .log-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .log-scroll::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    .log-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+    .log-scroll::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    /* Tactical Map Canvas Cursor */
+    #tactical-map {
+      touch-action: none;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans min-h-screen flex flex-col selection:bg-sky-500/30">
+
+  <!-- Top Header -->
+  <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 flex items-center justify-center text-sky-400">
+          <!-- Drone Icon SVG -->
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M5 5l4 4m10-4l-4 4m-10 10l4-4m10 4l-4-4M3 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M17 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M3 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M17 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">Drone Relay Simulator</h1>
+          <p class="text-xs text-slate-400">Step 1–3 • Split-Screen &amp; Live WebRTC Multi-Device Sync</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <!-- Device Role Switcher -->
+        <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs font-mono">
+          <button id="role-split" type="button" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold transition cursor-pointer">Split Mock</button>
+          <button id="role-host" type="button" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">Host Device</button>
+          <button id="role-client" type="button" class="px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer">2nd Phone</button>
+        </div>
+
+        <span id="global-mode-badge" class="px-3 py-1 rounded-full text-xs font-mono font-semibold uppercase tracking-wider bg-slate-800 text-slate-300 border border-slate-700">
+          IDLE
+        </span>
+      </div>
+    </div>
+
+    <!-- WebRTC Live Device Pairing Bar (Visible in Host Device or 2nd Phone mode) -->
+    <div id="webrtc-bar" class="hidden border-t border-slate-800/80 bg-slate-950/90 px-4 sm:px-6 py-2.5">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3 text-xs font-mono">
+        <!-- Host Pairing View -->
+        <div id="webrtc-host-controls" class="hidden flex flex-wrap items-center gap-3">
+          <span class="text-slate-400">HOST ROOM CODE:</span>
+          <span id="host-room-code" class="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold tracking-widest text-sm">----</span>
+          <button id="btn-copy-code" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">Copy Code</button>
+          <span id="host-peer-status" class="text-amber-400 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+            Waiting for 2nd Phone to pair...
+          </span>
+        </div>
+
+        <!-- Client (2nd Phone) Pairing View -->
+        <div id="webrtc-client-controls" class="hidden flex flex-wrap items-center gap-2.5">
+          <label for="input-join-code" class="text-slate-400">ENTER HOST CODE:</label>
+          <input
+            id="input-join-code"
+            type="text"
+            maxlength="4"
+            placeholder="4821"
+            class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-center font-bold tracking-widest text-sky-300 uppercase focus:outline-none focus:border-sky-500"
+          />
+          <button id="btn-connect-host" type="button" class="px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold transition cursor-pointer">Connect WebRTC</button>
+          <span id="client-peer-status" class="text-slate-400">Not connected</span>
+        </div>
+
+        <div class="text-[11px] text-slate-500">
+          Open this file on 2 phones/tabs → set one to <span class="text-emerald-400">Host Device</span> &amp; one to <span class="text-sky-400">2nd Phone</span>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Container -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-4 space-y-4">
+
+    <!-- 2D Tactical Map Visualization Section -->
+    <section class="bg-slate-900/95 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl relative">
+      <!-- Map Header Bar -->
+      <div class="px-4 py-2.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <span class="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse"></span>
+          <h2 class="text-xs sm:text-sm font-bold uppercase tracking-wider text-slate-200">2D Tactical Aerial &amp; Street Grid</h2>
+          <span id="map-hint-badge" class="hidden sm:inline-block text-[11px] font-mono px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+            Click map while IDLE to set custom drop zone
+          </span>
+        </div>
+
+        <!-- Map View Controls -->
+        <div class="flex items-center gap-1.5">
+          <button id="btn-zoom-in" type="button" title="Zoom In" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-slate-200 border border-slate-700 transition cursor-pointer">+</button>
+          <button id="btn-zoom-out" type="button" title="Zoom Out" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-mono font-bold text-slate-200 border border-slate-700 transition cursor-pointer">−</button>
+          <button id="btn-recenter-map" type="button" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-mono text-slate-300 border border-slate-700 transition cursor-pointer">Reset View</button>
+        </div>
+      </div>
+
+      <!-- Responsive Canvas Container -->
+      <div id="map-wrapper" class="relative w-full h-[300px] sm:h-[350px] bg-slate-950 overflow-hidden">
+        <canvas id="tactical-map" class="block w-full h-full cursor-crosshair"></canvas>
+
+        <!-- Top-Left Map HUD Overlay -->
+        <div class="pointer-events-none absolute top-3 left-3 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-xl p-2.5 text-[11px] font-mono space-y-1 shadow-lg">
+          <div class="flex items-center justify-between gap-4">
+            <span class="text-slate-400">DRONE GPS:</span>
+            <span id="hud-gps" class="text-sky-300 font-semibold">38.3480, -81.6350</span>
+          </div>
+          <div class="flex items-center justify-between gap-4">
+            <span class="text-slate-400">DIST TO TGT:</span>
+            <span id="hud-dist" class="text-slate-200 font-semibold">949 ft (289 m)</span>
+          </div>
+          <div class="flex items-center justify-between gap-4">
+            <span class="text-slate-400">HDG / ALT:</span>
+            <span id="hud-hdg-alt" class="text-emerald-400 font-semibold">046° / 0 ft</span>
+          </div>
+        </div>
+
+        <!-- Bottom-Left Map Legend -->
+        <div class="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-3 bg-slate-950/85 backdrop-blur-md border border-slate-800/90 rounded-xl px-3 py-1.5 text-[10px] font-mono text-slate-300">
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block"></span> Home (H)</span>
+          <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full border-2 border-amber-400 inline-block"></span> Street Drop Zone</span>
+          <span class="flex items-center gap-1.5"><span class="w-3 h-0.5 bg-sky-400 inline-block"></span> Breadcrumb Trail</span>
+        </div>
+
+        <!-- Bottom-Right Manual Keyboard Hint (Visible in MANUAL mode) -->
+        <div id="hud-manual-keys" class="hidden pointer-events-none absolute bottom-3 right-3 bg-indigo-950/90 border border-indigo-500/50 rounded-xl px-3 py-1.5 text-[11px] font-mono text-indigo-200 shadow-lg">
+          Keys: <span class="font-bold text-white">WASD / Arrows</span> Move • <span class="font-bold text-white">Q/E</span> Alt
+        </div>
+      </div>
+    </section>
+
+    <!-- Shared Flight & Altitude Telemetry Bar -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3.5 shadow-xl">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3.5 items-center">
+        <!-- Altitude Gauge -->
+        <div class="md:col-span-4 flex items-center gap-3 bg-slate-950/70 border border-slate-800/80 rounded-xl p-2.5">
+          <div class="w-3 h-10 bg-slate-800 rounded-full overflow-hidden flex flex-col justify-end p-0.5">
+            <div id="alt-bar-fill" class="w-full bg-sky-400 rounded-full transition-all duration-100" style="height: 0%;"></div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Live Altitude</div>
+            <div class="text-lg font-mono font-bold text-white leading-tight">
+              <span id="shared-alt">0</span> <span class="text-xs font-normal text-slate-400">ft / 120 ft</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Flight Progress Bar -->
+        <div class="md:col-span-5 bg-slate-950/70 border border-slate-800/80 rounded-xl p-2.5 space-y-1.5">
+          <div class="flex items-center justify-between text-xs font-mono">
+            <span class="text-slate-400">Transit Progress: <strong id="shared-progress-text" class="text-sky-300">0%</strong></span>
+            <span id="shared-dist-text" class="text-slate-300">Dist: 949 ft</span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden">
+            <div id="shared-progress-bar" class="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-100" style="width: 0%;"></div>
+          </div>
+        </div>
+
+        <!-- Active Authority Pill -->
+        <div class="md:col-span-3 bg-slate-950/70 border border-slate-800/80 rounded-xl p-2.5">
+          <div class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">Active Control</div>
+          <div id="shared-authority" class="text-sm font-mono font-bold text-emerald-400 mt-0.5 truncate">Host Auto</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Split-Screen Dual Phone Mockups -->
+    <section id="phones-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+
+      <!-- LEFT PANEL: Host Phone (DJI Link) -->
+      <div id="panel-host-phone" class="bg-slate-900 border-2 border-slate-800 rounded-[2rem] p-3 shadow-2xl relative overflow-hidden">
+        <!-- Phone Top Notch / Status Bar -->
+        <div class="flex items-center justify-between px-4 pt-1 pb-3 text-[11px] font-mono text-slate-400 border-b border-slate-800/80">
+          <span>09:41</span>
+          <div class="w-24 h-4 bg-slate-950 rounded-full border border-slate-800"></div>
+          <div class="flex items-center gap-1.5 text-emerald-400">
+            <span>DJI</span>
+            <span>100%</span>
+          </div>
+        </div>
+
+        <!-- Host Phone Screen Content -->
+        <div class="p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <span>🎮</span> Host Phone <span class="text-xs font-normal text-slate-400">(DJI Link)</span>
+            </h2>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+              Connected
+            </span>
+          </div>
+
+          <!-- Primary Status Box -->
+          <div id="host-status-box" class="bg-slate-950 border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[11px] uppercase tracking-wider text-slate-500 font-semibold mb-1">Flight Telemetry Status</div>
+            <div id="host-status-text" class="text-sm sm:text-base font-mono font-semibold text-sky-300">
+              Status: Idle on ground (0 ft)
+            </div>
+          </div>
+
+          <!-- Telemetry Readout Grid -->
+          <div class="grid grid-cols-2 gap-3">
+            <div class="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3">
+              <div class="text-[11px] text-slate-400 uppercase tracking-wider">Altitude / Speed</div>
+              <div id="host-alt" class="text-base sm:text-lg font-mono font-bold text-white mt-0.5">0 ft • 0 mph</div>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3">
+              <div class="text-[11px] text-slate-400 uppercase tracking-wider">Battery / Signal</div>
+              <div id="host-batt-sig" class="text-base sm:text-lg font-mono font-bold text-emerald-400 mt-0.5">98% • 5/5</div>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3">
+              <div class="text-[11px] text-slate-400 uppercase tracking-wider">Current GPS</div>
+              <div id="host-gps" class="text-xs font-mono text-slate-200 mt-1">38.3480, -81.6350</div>
+            </div>
+            <div class="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3">
+              <div class="text-[11px] text-slate-400 uppercase tracking-wider">Target GPS</div>
+              <div id="host-target-gps" class="text-xs font-mono text-sky-300 mt-1">38.3498, -81.6326</div>
+            </div>
+          </div>
+
+          <!-- Control Authority Card -->
+          <div class="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3 flex items-center justify-between">
+            <div>
+              <div class="text-[11px] text-slate-400 uppercase tracking-wider">Control Authority</div>
+              <div id="host-authority" class="text-sm font-mono font-semibold text-emerald-400 mt-0.5">Host Auto</div>
+            </div>
+            <div class="text-right">
+              <div class="text-[11px] text-slate-400 uppercase tracking-wider">DJI Link</div>
+              <div class="text-sm font-mono font-semibold text-emerald-400 mt-0.5">Connected</div>
+            </div>
+          </div>
+
+          <!-- Reset Simulation Button -->
+          <div class="pt-2">
+            <button
+              id="btn-reset"
+              type="button"
+              class="w-full py-3 px-4 rounded-xl font-semibold text-sm bg-slate-800 hover:bg-slate-700 active:scale-[0.99] text-slate-200 border border-slate-700 transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              Reset Simulation
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- RIGHT PANEL: 2nd Phone -->
+      <div id="panel-second-phone" class="bg-slate-900 border-2 border-slate-800 rounded-[2rem] p-3 shadow-2xl relative overflow-hidden">
+        <!-- Phone Top Notch / Status Bar -->
+        <div class="flex items-center justify-between px-4 pt-1 pb-3 text-[11px] font-mono text-slate-400 border-b border-slate-800/80">
+          <span>09:41</span>
+          <div class="w-24 h-4 bg-slate-950 rounded-full border border-slate-800"></div>
+          <div class="flex items-center gap-1.5 text-sky-400">
+            <span>5G</span>
+            <span>94%</span>
+          </div>
+        </div>
+
+        <!-- 2nd Phone Screen Content -->
+        <div class="p-4 space-y-4">
+          <div class="flex items-center justify-between">
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <span>📱</span> 2nd Phone
+            </h2>
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-mono bg-sky-500/15 text-sky-400 border border-sky-500/30">
+              Relay Client
+            </span>
+          </div>
+
+          <!-- Step 1: Target Coordinates & Timer Config -->
+          <div class="bg-slate-950/70 border border-slate-800/80 rounded-xl p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Target Coordinates</span>
+              <div class="flex items-center gap-2">
+                <label for="timer-duration-select" class="text-[11px] text-slate-400">Descent Timer:</label>
+                <select
+                  id="timer-duration-select"
+                  class="bg-slate-900 border border-slate-700 text-slate-200 text-xs font-mono rounded-lg px-2 py-1 focus:outline-none focus:border-sky-500"
+                >
+                  <option value="10">10s</option>
+                  <option value="15" selected>15s</option>
+                  <option value="30">30s</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="input-lat" class="block text-[10px] uppercase text-slate-500 font-mono mb-1">Latitude</label>
+                <input
+                  id="input-lat"
+                  type="number"
+                  step="0.0001"
+                  value="38.3498"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
+              <div>
+                <label for="input-lng" class="block text-[10px] uppercase text-slate-500 font-mono mb-1">Longitude</label>
+                <input
+                  id="input-lng"
+                  type="number"
+                  step="0.0001"
+                  value="-81.6326"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                />
+              </div>
+            </div>
+
+            <button
+              id="btn-send-location"
+              type="button"
+              class="w-full py-2.5 px-4 rounded-xl font-semibold text-sm bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-lg shadow-emerald-900/30 transition cursor-pointer"
+            >
+              Send Location to Host
+            </button>
+          </div>
+
+          <!-- Step 2: Automatic Street Descent Timer Banner -->
+          <div id="descent-timer-card" class="hidden bg-amber-500/10 border border-amber-500/40 rounded-xl p-3.5 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-ping"></span>
+                Automatic Street Descent
+              </span>
+              <span id="timer-countdown-text" class="text-base font-mono font-bold text-amber-300">15.0s</span>
+            </div>
+            <div class="w-full h-2.5 bg-slate-900 rounded-full overflow-hidden border border-amber-500/30">
+              <div id="timer-progress-bar" class="h-full bg-amber-400 transition-all duration-100 ease-linear" style="width: 100%;"></div>
+            </div>
+            <p class="text-[11px] text-amber-200/80">
+              Drone arrived over target (120 ft). Choose an action below or automatic street descent will engage.
+            </p>
+          </div>
+
+          <!-- Active Auto Street Descent Warning Banner -->
+          <div id="auto-descent-warning" class="hidden bg-amber-600/20 border border-amber-500 rounded-xl p-3.5 flex items-start gap-3">
+            <span class="text-amber-400 text-lg leading-none">⚠️</span>
+            <div>
+              <div class="text-xs font-bold uppercase tracking-wider text-amber-300">Auto Street Descent Active</div>
+              <p class="text-xs text-amber-100/90 mt-0.5">
+                Timer expired. Drone is descending steadily to street level (0 ft). You may still override below.
+              </p>
+            </div>
+          </div>
+
+          <!-- Step 3: Payload Drop & Return-to-Home Card (Revealed once Landed at Drop Zone) -->
+          <div id="step3-payload-card" class="hidden bg-emerald-500/10 border border-emerald-500/40 rounded-xl p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-emerald-400 flex items-center gap-1.5">
+                <span>📦</span> Step 3: Street-Level Delivery
+              </span>
+              <span id="payload-status-pill" class="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                PAYLOAD LOADED
+              </span>
+            </div>
+            <p id="step3-helper-text" class="text-xs text-emerald-100/85">
+              Drone is on the street at the drop zone (0 ft). Confirm payload retrieval to initiate Return-to-Home (RTH).
+            </p>
+            <button
+              id="btn-confirm-drop"
+              type="button"
+              class="w-full py-2.5 px-4 rounded-xl font-semibold text-sm bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white shadow-lg shadow-emerald-900/30 transition cursor-pointer"
+            >
+              Confirm Payload Retrieved &amp; Launch RTH
+            </button>
+          </div>
+
+          <!-- Step 3: Active Return-to-Home Banner -->
+          <div id="rth-active-banner" class="hidden bg-violet-500/15 border border-violet-500/40 rounded-xl p-3.5 flex items-start gap-3">
+            <span id="rth-banner-icon" class="text-violet-400 text-lg leading-none">🏠</span>
+            <div>
+              <div id="rth-banner-title" class="text-xs font-bold uppercase tracking-wider text-violet-300">Return-to-Home (RTH) Active</div>
+              <p id="rth-banner-desc" class="text-xs text-violet-100/85 mt-0.5">
+                Payload secured. Drone is climbing to 120 ft and returning autonomously to Home Launch Pad (H).
+              </p>
+            </div>
+          </div>
+
+          <!-- Low-Battery Outboard Emergency Landing Beacon Card (2nd Phone) -->
+          <div id="low-batt-beacon-card" class="hidden bg-rose-500/15 border border-rose-500/50 rounded-xl p-3.5 space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-rose-400 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+                8% Battery Failsafe Beacon
+              </span>
+              <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/40">
+                GPS LOCKED
+              </span>
+            </div>
+            <p id="low-batt-beacon-coords" class="text-xs font-mono text-rose-100">
+              Touchdown Coordinates: 38.3480, -81.6350
+            </p>
+          </div>
+
+          <!-- Step 2: Decision Controls -->
+          <div class="space-y-2">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Step 2: Decision Controls</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                id="btn-land-immediately"
+                type="button"
+                disabled
+                class="py-3 px-3 rounded-xl font-semibold text-sm bg-rose-600 hover:bg-rose-500 active:scale-[0.99] disabled:opacity-35 disabled:cursor-not-allowed text-white shadow-lg shadow-rose-900/30 transition cursor-pointer"
+              >
+                Land Immediately
+              </button>
+              <button
+                id="btn-take-manual"
+                type="button"
+                disabled
+                class="py-3 px-3 rounded-xl font-semibold text-sm bg-sky-600 hover:bg-sky-500 active:scale-[0.99] disabled:opacity-35 disabled:cursor-not-allowed text-white shadow-lg shadow-sky-900/30 transition cursor-pointer"
+              >
+                Take Manual Control
+              </button>
+            </div>
+          </div>
+
+          <!-- Interactive Manual Control Pad (Revealed in MANUAL mode) -->
+          <div id="manual-control-pad" class="hidden bg-slate-950 border border-sky-500/40 rounded-xl p-3.5 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-wider text-sky-400">Manual Flight Deck</span>
+              <span class="text-[11px] font-mono text-slate-400">2nd Phone Active</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 items-center">
+              <!-- Directional N/S/E/W Pad -->
+              <div class="grid grid-cols-3 gap-1.5 max-w-[150px] mx-auto">
+                <div></div>
+                <button data-nudge="N" type="button" class="manual-nudge p-2.5 rounded-lg bg-slate-800 hover:bg-sky-600 active:bg-sky-500 text-xs font-mono font-bold text-white border border-slate-700 transition cursor-pointer">N</button>
+                <div></div>
+                <button data-nudge="W" type="button" class="manual-nudge p-2.5 rounded-lg bg-slate-800 hover:bg-sky-600 active:bg-sky-500 text-xs font-mono font-bold text-white border border-slate-700 transition cursor-pointer">W</button>
+                <div class="flex items-center justify-center text-[10px] font-mono text-slate-500">WASD</div>
+                <button data-nudge="E" type="button" class="manual-nudge p-2.5 rounded-lg bg-slate-800 hover:bg-sky-600 active:bg-sky-500 text-xs font-mono font-bold text-white border border-slate-700 transition cursor-pointer">E</button>
+                <div></div>
+                <button data-nudge="S" type="button" class="manual-nudge p-2.5 rounded-lg bg-slate-800 hover:bg-sky-600 active:bg-sky-500 text-xs font-mono font-bold text-white border border-slate-700 transition cursor-pointer">S</button>
+                <div></div>
+              </div>
+
+              <!-- Altitude & Land Controls -->
+              <div class="space-y-2">
+                <button id="btn-ascend" type="button" class="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-sky-600 text-xs font-mono font-semibold text-white border border-slate-700 transition cursor-pointer">
+                  ▲ Ascend (+10 ft)
+                </button>
+                <button id="btn-descend" type="button" class="w-full py-2 px-3 rounded-lg bg-slate-800 hover:bg-sky-600 text-xs font-mono font-semibold text-white border border-slate-700 transition cursor-pointer">
+                  ▼ Descend (-10 ft)
+                </button>
+                <button id="btn-manual-land" type="button" class="w-full py-2 px-3 rounded-lg bg-rose-600/90 hover:bg-rose-500 text-xs font-semibold text-white transition cursor-pointer">
+                  Land Now
+                </button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Bottom Relay Comms Log -->
+    <section class="bg-slate-900/90 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
+      <button
+        id="btn-toggle-log"
+        type="button"
+        class="w-full px-4 py-3 flex items-center justify-between bg-slate-900 hover:bg-slate-800/60 transition cursor-pointer"
+      >
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-200">Relay Comms Log</span>
+          <span id="log-count" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-400">0</span>
+        </div>
+        <span id="log-toggle-label" class="text-xs text-slate-400 font-mono">Collapse ▲</span>
+      </button>
+      <div id="log-container" class="border-t border-slate-800 bg-slate-950/80 p-3 max-h-44 overflow-y-auto log-scroll font-mono text-xs space-y-1.5">
+        <!-- Log entries injected via JS -->
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    /**
+     * Drone Relay Simulator — Unified State Machine + 2D Tactical Map (Step 1 + Step 2)
+     * Tick rate: 100ms (with smooth 60fps Canvas render loop)
+     */
+    (function () {
+      const HOME_LAT = 38.3480;
+      const HOME_LNG = -81.6350;
+      const DEFAULT_TARGET_LAT = 38.3498;
+      const DEFAULT_TARGET_LNG = -81.6326;
+      const CRUISE_ALT = 120; // feet
+      const TICK_MS = 100;
+
+      // Map Projection Constants (Centered around Charleston, WV corridor)
+      const MAP_CENTER_LAT = 38.3489;
+      const MAP_CENTER_LNG = -81.6338;
+      const FT_PER_DEG_LAT = 364000;
+      const FT_PER_DEG_LNG = 288200; // cos(38.35 deg) * 364000
+
+      // Unified Simulation State
+      const state = {
+        deviceRole: 'SPLIT', // SPLIT | HOST | CLIENT
+        webrtcConnected: false,
+        roomCode: '',
+        mode: 'IDLE', // IDLE | TAKEOFF | EN_ROUTE | ARRIVED_WAIT | AUTO_STREET_DESCENT | MANUAL | LANDING_IMMEDIATE | LANDED | RTH_ASCEND | RTH_RETURN | RTH_LAND | MISSION_COMPLETE
+        altitude: 0,
+        speedMph: 0,
+        battery: 98.0,
+        heading: 46, // degrees (0 = North, 90 = East)
+        lat: HOME_LAT,
+        lng: HOME_LNG,
+        targetLat: DEFAULT_TARGET_LAT,
+        targetLng: DEFAULT_TARGET_LNG,
+        rthStartLat: DEFAULT_TARGET_LAT,
+        rthStartLng: DEFAULT_TARGET_LNG,
+        payloadDelivered: false,
+        lowBattFailsafeTriggered: false,
+        progress: 0, // 0 to 100
+        timerDuration: 15, // seconds
+        timerRemaining: 15, // seconds
+        authority: 'Host Auto',
+        logOpen: true,
+        logCount: 0,
+        trail: [{ lat: HOME_LAT, lng: HOME_LNG }],
+        mapZoom: 1.0,
+        panX: 0,
+        panY: 0,
+        rotorAngle: 0,
+      };
+
+      let simInterval = null;
+      let animFrameId = null;
+      let peer = null;
+      let activeConn = null;
+
+      // DOM References
+      const els = {
+        roleSplit: document.getElementById('role-split'),
+        roleHost: document.getElementById('role-host'),
+        roleClient: document.getElementById('role-client'),
+        webrtcBar: document.getElementById('webrtc-bar'),
+        webrtcHostControls: document.getElementById('webrtc-host-controls'),
+        webrtcClientControls: document.getElementById('webrtc-client-controls'),
+        hostRoomCode: document.getElementById('host-room-code'),
+        btnCopyCode: document.getElementById('btn-copy-code'),
+        hostPeerStatus: document.getElementById('host-peer-status'),
+        inputJoinCode: document.getElementById('input-join-code'),
+        btnConnectHost: document.getElementById('btn-connect-host'),
+        clientPeerStatus: document.getElementById('client-peer-status'),
+        phonesGrid: document.getElementById('phones-grid'),
+        panelHostPhone: document.getElementById('panel-host-phone'),
+        panelSecondPhone: document.getElementById('panel-second-phone'),
+
+        mapWrapper: document.getElementById('map-wrapper'),
+        canvas: document.getElementById('tactical-map'),
+        mapHintBadge: document.getElementById('map-hint-badge'),
+        btnZoomIn: document.getElementById('btn-zoom-in'),
+        btnZoomOut: document.getElementById('btn-zoom-out'),
+        btnRecenterMap: document.getElementById('btn-recenter-map'),
+        hudGps: document.getElementById('hud-gps'),
+        hudDist: document.getElementById('hud-dist'),
+        hudHdgAlt: document.getElementById('hud-hdg-alt'),
+        hudManualKeys: document.getElementById('hud-manual-keys'),
+
+        globalModeBadge: document.getElementById('global-mode-badge'),
+        altBarFill: document.getElementById('alt-bar-fill'),
+        sharedAlt: document.getElementById('shared-alt'),
+        sharedProgressText: document.getElementById('shared-progress-text'),
+        sharedProgressBar: document.getElementById('shared-progress-bar'),
+        sharedDistText: document.getElementById('shared-dist-text'),
+        sharedAuthority: document.getElementById('shared-authority'),
+
+        hostStatusText: document.getElementById('host-status-text'),
+        hostAlt: document.getElementById('host-alt'),
+        hostBattSig: document.getElementById('host-batt-sig'),
+        hostGps: document.getElementById('host-gps'),
+        hostTargetGps: document.getElementById('host-target-gps'),
+        hostAuthority: document.getElementById('host-authority'),
+        btnReset: document.getElementById('btn-reset'),
+
+        timerDurationSelect: document.getElementById('timer-duration-select'),
+        inputLat: document.getElementById('input-lat'),
+        inputLng: document.getElementById('input-lng'),
+        btnSendLocation: document.getElementById('btn-send-location'),
+        descentTimerCard: document.getElementById('descent-timer-card'),
+        timerCountdownText: document.getElementById('timer-countdown-text'),
+        timerProgressBar: document.getElementById('timer-progress-bar'),
+        autoDescentWarning: document.getElementById('auto-descent-warning'),
+
+        step3PayloadCard: document.getElementById('step3-payload-card'),
+        payloadStatusPill: document.getElementById('payload-status-pill'),
+        step3HelperText: document.getElementById('step3-helper-text'),
+        btnConfirmDrop: document.getElementById('btn-confirm-drop'),
+        rthActiveBanner: document.getElementById('rth-active-banner'),
+        rthBannerIcon: document.getElementById('rth-banner-icon'),
+        rthBannerTitle: document.getElementById('rth-banner-title'),
+        rthBannerDesc: document.getElementById('rth-banner-desc'),
+        lowBattBeaconCard: document.getElementById('low-batt-beacon-card'),
+        lowBattBeaconCoords: document.getElementById('low-batt-beacon-coords'),
+
+        btnLandImmediately: document.getElementById('btn-land-immediately'),
+        btnTakeManual: document.getElementById('btn-take-manual'),
+        manualControlPad: document.getElementById('manual-control-pad'),
+        btnAscend: document.getElementById('btn-ascend'),
+        btnDescend: document.getElementById('btn-descend'),
+        btnManualLand: document.getElementById('btn-manual-land'),
+        nudgeButtons: document.querySelectorAll('.manual-nudge'),
+
+        btnToggleLog: document.getElementById('btn-toggle-log'),
+        logToggleLabel: document.getElementById('log-toggle-label'),
+        logContainer: document.getElementById('log-container'),
+        logCount: document.getElementById('log-count'),
+      };
+
+      const ctx = els.canvas.getContext('2d');
+
+      /**
+       * Append a timestamped entry to the Relay Comms Log (and mirror over WebRTC if Host)
+       */
+      function addLog(sender, message, tone = 'info', fromRemote = false) {
+        const now = new Date();
+        const ts = now.toTimeString().split(' ')[0];
+        const toneClasses = {
+          info: 'text-slate-300',
+          host: 'text-emerald-400',
+          phone2: 'text-sky-400',
+          warn: 'text-amber-400',
+          danger: 'text-rose-400',
+        };
+        const row = document.createElement('div');
+        row.className = 'flex items-start gap-2 leading-relaxed';
+        row.innerHTML = `
+          <span class="text-slate-500 shrink-0">[${ts}]</span>
+          <span class="font-semibold shrink-0 ${toneClasses[tone] || 'text-slate-300'}">${sender}:</span>
+          <span class="text-slate-200">${message}</span>
+        `;
+        els.logContainer.prepend(row);
+        state.logCount += 1;
+        els.logCount.textContent = state.logCount;
+
+        // Forward log entry to paired 2nd Phone if we are the Host
+        if (!fromRemote && state.deviceRole === 'HOST' && activeConn && activeConn.open) {
+          activeConn.send({ type: 'LOG_EVENT', sender, message, tone });
+        }
+      }
+
+      /**
+       * WebRTC PeerJS Initialization & Multi-Device Sync Engine
+       */
+      function cleanupPeer() {
+        if (activeConn) {
+          try { activeConn.close(); } catch (_) {}
+          activeConn = null;
+        }
+        if (peer) {
+          try { peer.destroy(); } catch (_) {}
+          peer = null;
+        }
+        state.webrtcConnected = false;
+      }
+
+      function broadcastStateToClient() {
+        if (state.deviceRole !== 'HOST' || !activeConn || !activeConn.open) return;
+        activeConn.send({
+          type: 'STATE_SYNC',
+          payload: {
+            mode: state.mode,
+            altitude: state.altitude,
+            speedMph: state.speedMph,
+            battery: state.battery,
+            heading: state.heading,
+            lat: state.lat,
+            lng: state.lng,
+            targetLat: state.targetLat,
+            targetLng: state.targetLng,
+            rthStartLat: state.rthStartLat,
+            rthStartLng: state.rthStartLng,
+            payloadDelivered: state.payloadDelivered,
+            lowBattFailsafeTriggered: state.lowBattFailsafeTriggered,
+            progress: state.progress,
+            timerDuration: state.timerDuration,
+            timerRemaining: state.timerRemaining,
+            authority: state.authority,
+            trail: state.trail.slice(-120),
+          },
+        });
+      }
+
+      function sendCommandToHost(cmdType, data = {}) {
+        if (state.deviceRole === 'CLIENT') {
+          if (activeConn && activeConn.open) {
+            activeConn.send({ type: 'COMMAND', cmdType, data });
+          } else {
+            addLog('System', 'Not paired to a Host Device yet. Enter the 4-digit room code above.', 'warn', true);
+          }
+          return true;
+        }
+        return false;
+      }
+
+      function handleRemoteCommand(cmdType, data) {
+        switch (cmdType) {
+          case 'SEND_LOCATION':
+            executeSendLocation(data.lat, data.lng, data.timerDuration);
+            break;
+          case 'LAND_IMMEDIATELY':
+            triggerImmediateLanding(data.sourceLabel || 'Land Immediately (Remote 2nd Phone)');
+            break;
+          case 'TAKE_MANUAL':
+            executeTakeManual();
+            break;
+          case 'MANUAL_MOVE':
+            manualMove(data.dir);
+            addLog('2nd Phone', `Remote Manual Nudge ${data.dir} → (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)})`, 'phone2');
+            break;
+          case 'MANUAL_ASCEND':
+            manualAscend();
+            break;
+          case 'MANUAL_DESCEND':
+            manualDescend();
+            break;
+          case 'CONFIRM_DROP':
+            executeConfirmDrop();
+            break;
+          case 'PIN_TARGET':
+            if (state.mode === 'IDLE') {
+              state.targetLat = data.lat;
+              state.targetLng = data.lng;
+              els.inputLat.value = state.targetLat.toFixed(4);
+              els.inputLng.value = state.targetLng.toFixed(4);
+              state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
+              addLog('2nd Phone', `Remote custom drop zone pinned: (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}).`, 'phone2');
+              render();
+              broadcastStateToClient();
+            }
+            break;
+        }
+      }
+
+      function initHostPeer() {
+        cleanupPeer();
+        const code = String(Math.floor(1000 + Math.random() * 9000));
+        state.roomCode = code;
+        els.hostRoomCode.textContent = code;
+        els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span> Waiting for 2nd Phone...`;
+        els.hostPeerStatus.className = 'text-amber-400 flex items-center gap-1.5';
+
+        if (typeof Peer === 'undefined') {
+          els.hostPeerStatus.textContent = 'PeerJS library unavailable offline';
+          return;
+        }
+
+        peer = new Peer(`drone-relay-host-${code}`);
+        peer.on('open', () => {
+          addLog('System', `WebRTC Host Room [${code}] ready. Enter this code on your 2nd Phone.`, 'host', true);
+        });
+
+        peer.on('connection', (conn) => {
+          activeConn = conn;
+          conn.on('open', () => {
+            state.webrtcConnected = true;
+            els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span> 2nd Phone Paired (WebRTC Live)`;
+            els.hostPeerStatus.className = 'text-emerald-400 flex items-center gap-1.5 font-semibold';
+            addLog('System', '2nd Phone connected via WebRTC DataChannel!', 'host');
+            broadcastStateToClient();
+          });
+
+          conn.on('data', (msg) => {
+            if (msg && msg.type === 'COMMAND') {
+              handleRemoteCommand(msg.cmdType, msg.data || {});
+            }
+          });
+
+          conn.on('close', () => {
+            state.webrtcConnected = false;
+            els.hostPeerStatus.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-400"></span> 2nd Phone Disconnected`;
+            els.hostPeerStatus.className = 'text-rose-400 flex items-center gap-1.5';
+            addLog('System', '2nd Phone WebRTC link closed.', 'warn', true);
+          });
+        });
+
+        peer.on('error', (err) => {
+          els.hostPeerStatus.textContent = `WebRTC Error: ${err.type}`;
+          els.hostPeerStatus.className = 'text-rose-400';
+        });
+      }
+
+      function connectClientToHost(codeInput) {
+        const cleanCode = (codeInput || '').trim();
+        if (cleanCode.length !== 4) {
+          els.clientPeerStatus.textContent = 'Enter a 4-digit code';
+          els.clientPeerStatus.className = 'text-amber-400';
+          return;
+        }
+        cleanupPeer();
+        els.clientPeerStatus.textContent = `Connecting to Room ${cleanCode}...`;
+        els.clientPeerStatus.className = 'text-sky-400';
+
+        if (typeof Peer === 'undefined') {
+          els.clientPeerStatus.textContent = 'PeerJS library unavailable offline';
+          return;
+        }
+
+        peer = new Peer();
+        peer.on('open', () => {
+          const conn = peer.connect(`drone-relay-host-${cleanCode}`, { reliable: true });
+          activeConn = conn;
+
+          conn.on('open', () => {
+            state.webrtcConnected = true;
+            state.roomCode = cleanCode;
+            els.clientPeerStatus.textContent = `Connected to Host [${cleanCode}]`;
+            els.clientPeerStatus.className = 'text-emerald-400 font-semibold';
+            addLog('System', `Paired with Host Device [${cleanCode}] over WebRTC!`, 'phone2', true);
+          });
+
+          conn.on('data', (msg) => {
+            if (!msg) return;
+            if (msg.type === 'STATE_SYNC' && msg.payload) {
+              Object.assign(state, msg.payload);
+              els.inputLat.value = state.targetLat.toFixed(4);
+              els.inputLng.value = state.targetLng.toFixed(4);
+              render();
+            } else if (msg.type === 'LOG_EVENT') {
+              addLog(msg.sender, msg.message, msg.tone, true);
+            }
+          });
+
+          conn.on('close', () => {
+            state.webrtcConnected = false;
+            els.clientPeerStatus.textContent = 'Disconnected from Host';
+            els.clientPeerStatus.className = 'text-rose-400';
+            addLog('System', 'Lost WebRTC connection to Host Device.', 'danger', true);
+          });
+        });
+
+        peer.on('error', (err) => {
+          els.clientPeerStatus.textContent = `Connection failed (${err.type})`;
+          els.clientPeerStatus.className = 'text-rose-400';
+        });
+      }
+
+      function setDeviceRole(newRole) {
+        state.deviceRole = newRole;
+
+        // Update Switcher Buttons
+        [
+          [els.roleSplit, 'SPLIT'],
+          [els.roleHost, 'HOST'],
+          [els.roleClient, 'CLIENT'],
+        ].forEach(([btn, roleKey]) => {
+          if (newRole === roleKey) {
+            btn.className = 'px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold transition cursor-pointer';
+          } else {
+            btn.className = 'px-2.5 py-1 rounded-lg text-slate-400 hover:text-white transition cursor-pointer';
+          }
+        });
+
+        if (newRole === 'SPLIT') {
+          cleanupPeer();
+          els.webrtcBar.classList.add('hidden');
+          els.phonesGrid.className = 'grid grid-cols-1 lg:grid-cols-2 gap-5 items-start';
+          els.panelHostPhone.classList.remove('hidden');
+          els.panelSecondPhone.classList.remove('hidden');
+        } else if (newRole === 'HOST') {
+          els.webrtcBar.classList.remove('hidden');
+          els.webrtcHostControls.classList.remove('hidden');
+          els.webrtcClientControls.classList.add('hidden');
+          els.phonesGrid.className = 'grid grid-cols-1 max-w-2xl mx-auto gap-5 items-start';
+          els.panelHostPhone.classList.remove('hidden');
+          els.panelSecondPhone.classList.add('hidden');
+          initHostPeer();
+        } else if (newRole === 'CLIENT') {
+          cleanupPeer();
+          els.webrtcBar.classList.remove('hidden');
+          els.webrtcHostControls.classList.add('hidden');
+          els.webrtcClientControls.classList.remove('hidden');
+          els.phonesGrid.className = 'grid grid-cols-1 max-w-2xl mx-auto gap-5 items-start';
+          els.panelHostPhone.classList.add('hidden');
+          els.panelSecondPhone.classList.remove('hidden');
+          els.clientPeerStatus.textContent = 'Enter 4-digit Host code to pair';
+          els.clientPeerStatus.className = 'text-slate-400';
+        }
+        render();
+      }
+
+      /**
+       * Render all UI elements from the unified state
+       */
+      function render() {
+        const altRounded = Math.round(state.altitude);
+        const distFt = calcDistanceFeet(state.lat, state.lng, state.targetLat, state.targetLng);
+        const distMeters = Math.round(distFt * 0.3048);
+        const altPct = Math.min(100, Math.max(0, (state.altitude / CRUISE_ALT) * 100));
+
+        // Update 2D Map HUD Overlay
+        els.hudGps.textContent = `${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
+        els.hudDist.textContent = `${distFt} ft (${distMeters} m)`;
+        els.hudHdgAlt.textContent = `${String(state.heading).padStart(3, '0')}° / ${altRounded} ft`;
+
+        // Toggle Map Hint & Manual Keys Banner
+        els.mapHintBadge.classList.toggle('hidden', state.mode !== 'IDLE');
+        els.hudManualKeys.classList.toggle('hidden', state.mode !== 'MANUAL');
+
+        // Shared Telemetry Bar
+        els.sharedAlt.textContent = altRounded;
+        els.altBarFill.style.height = `${altPct}%`;
+        els.sharedProgressText.textContent = `${Math.round(state.progress)}%`;
+        els.sharedProgressBar.style.width = `${Math.min(100, Math.max(0, state.progress))}%`;
+        els.sharedDistText.textContent = `Dist: ${distFt} ft`;
+        els.sharedAuthority.textContent = state.authority;
+
+        // Global Mode Badge Styling
+        els.globalModeBadge.textContent = state.mode.replace(/_/g, ' ');
+        const badgeStyles = {
+          IDLE: 'bg-slate-800 text-slate-300 border-slate-700',
+          TAKEOFF: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+          EN_ROUTE: 'bg-sky-500/20 text-sky-300 border-sky-500/40',
+          ARRIVED_WAIT: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+          AUTO_STREET_DESCENT: 'bg-amber-600/30 text-amber-200 border-amber-500',
+          MANUAL: 'bg-indigo-500/25 text-indigo-300 border-indigo-400/50',
+          LANDING_IMMEDIATE: 'bg-rose-500/25 text-rose-300 border-rose-500/50',
+          LANDED: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+          RTH_ASCEND: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
+          RTH_RETURN: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
+          RTH_LAND: 'bg-violet-500/20 text-violet-300 border-violet-500/40',
+          MISSION_COMPLETE: 'bg-emerald-500/25 text-emerald-200 border-emerald-400/60',
+        };
+        els.globalModeBadge.className = `px-3 py-1 rounded-full text-xs font-mono font-semibold uppercase tracking-wider border ${badgeStyles[state.mode]}`;
+
+        // Host Phone Status Text
+        let statusMsg = `Status: Idle on ground (${altRounded} ft)`;
+        if (state.lowBattFailsafeTriggered && state.mode === 'LANDED') {
+          statusMsg = `LOW BATT (8%) LANDED @ ${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
+        } else if (state.lowBattFailsafeTriggered && state.mode === 'LANDING_IMMEDIATE') {
+          statusMsg = `CRITICAL 8% BATT: Emergency Landing (${altRounded} ft)`;
+        } else if (state.mode === 'TAKEOFF') statusMsg = `Status: Ascending (${altRounded} ft)`;
+        else if (state.mode === 'EN_ROUTE') statusMsg = `Status: En Route to Target (${altRounded} ft)`;
+        else if (state.mode === 'ARRIVED_WAIT') statusMsg = `Status: Hovering - Descent Countdown (${altRounded} ft)`;
+        else if (state.mode === 'AUTO_STREET_DESCENT') statusMsg = `Status: Automatic Street Descent (${altRounded} ft)`;
+        else if (state.mode === 'MANUAL') statusMsg = `Status: Manual Control Active (${altRounded} ft)`;
+        else if (state.mode === 'LANDING_IMMEDIATE') statusMsg = `Status: Immediate Landing (${altRounded} ft)`;
+        else if (state.mode === 'LANDED') statusMsg = `Status: Landed at Drop Zone (0 ft)`;
+        else if (state.mode === 'RTH_ASCEND') statusMsg = `Status: RTH Climb to Cruise (${altRounded} ft)`;
+        else if (state.mode === 'RTH_RETURN') statusMsg = `Status: Returning to Home Pad (${altRounded} ft)`;
+        else if (state.mode === 'RTH_LAND') statusMsg = `Status: RTH Final Landing (${altRounded} ft)`;
+        else if (state.mode === 'MISSION_COMPLETE') statusMsg = `Status: Mission Complete • Home (0 ft)`;
+
+        els.hostStatusText.textContent = statusMsg;
+        els.hostAlt.textContent = `${altRounded} ft • ${Math.round(state.speedMph)} mph`;
+        els.hostBattSig.textContent = `${Math.round(state.battery)}% • 5/5`;
+        els.hostBattSig.className = `text-base sm:text-lg font-mono font-bold mt-0.5 ${
+          state.battery <= 12 ? 'text-rose-400 animate-pulse' : 'text-emerald-400'
+        }`;
+        els.hostGps.textContent = `${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
+        const activeDestLat = ['RTH_ASCEND', 'RTH_RETURN', 'RTH_LAND', 'MISSION_COMPLETE'].includes(state.mode) ? HOME_LAT : state.targetLat;
+        const activeDestLng = ['RTH_ASCEND', 'RTH_RETURN', 'RTH_LAND', 'MISSION_COMPLETE'].includes(state.mode) ? HOME_LNG : state.targetLng;
+        els.hostTargetGps.textContent = `${activeDestLat.toFixed(4)}, ${activeDestLng.toFixed(4)}`;
+        els.hostAuthority.textContent = state.authority;
+
+        // 2nd Phone Inputs & Step 1 Button
+        const isIdle = state.mode === 'IDLE';
+        els.btnSendLocation.disabled = !isIdle;
+        els.timerDurationSelect.disabled = !isIdle;
+        els.inputLat.disabled = !isIdle;
+        els.inputLng.disabled = !isIdle;
+
+        // Step 2 Timer Banner
+        if (state.mode === 'ARRIVED_WAIT') {
+          els.descentTimerCard.classList.remove('hidden');
+          els.timerCountdownText.textContent = `${Math.max(0, state.timerRemaining).toFixed(1)}s`;
+          const pct = (state.timerRemaining / state.timerDuration) * 100;
+          els.timerProgressBar.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+        } else {
+          els.descentTimerCard.classList.add('hidden');
+        }
+        // Step 3: Payload Drop Confirmation Card (Visible when LANDED at drop zone and not emergency-landed)
+        if (state.mode === 'LANDED' && !state.lowBattFailsafeTriggered) {
+          els.step3PayloadCard.classList.remove('hidden');
+          els.payloadStatusPill.textContent = state.payloadDelivered ? 'PAYLOAD DELIVERED' : 'AWAITING PICKUP';
+        } else {
+          els.step3PayloadCard.classList.add('hidden');
+        }
+
+        // 8% Low-Battery Failsafe Beacon Card on 2nd Phone
+        if (state.lowBattFailsafeTriggered) {
+          els.lowBattBeaconCard.classList.remove('hidden');
+          els.lowBattBeaconCoords.textContent =
+            state.mode === 'LANDED'
+              ? `Final Touchdown GPS: ${state.lat.toFixed(4)}, ${state.lng.toFixed(4)} (0 ft)`
+              : `Descending Now @ GPS: ${state.lat.toFixed(4)}, ${state.lng.toFixed(4)} (${altRounded} ft)`;
+        } else {
+          els.lowBattBeaconCard.classList.add('hidden');
+        }
+
+        // Step 3: RTH Active or Mission Complete Banner
+        const isRthOrComplete = ['RTH_ASCEND', 'RTH_RETURN', 'RTH_LAND', 'MISSION_COMPLETE'].includes(state.mode);
+        if (isRthOrComplete) {
+          els.rthActiveBanner.classList.remove('hidden');
+          if (state.mode === 'MISSION_COMPLETE') {
+            els.rthBannerTitle.textContent = 'Mission Complete — Returned to Home';
+            els.rthBannerDesc.textContent = 'Relay delivery verified and drone safely landed on Home Launch Pad (H). Click Reset to run again.';
+          } else {
+            els.rthBannerTitle.textContent = 'Return-to-Home (RTH) Active';
+            els.rthBannerDesc.textContent = 'Payload secured. Drone is returning autonomously to Home Launch Pad (H).';
+          }
+        } else {
+          els.rthActiveBanner.classList.add('hidden');
+        }
+
+        // Step 2 Decision Controls
+        const isAirborne = ['TAKEOFF', 'EN_ROUTE', 'ARRIVED_WAIT', 'AUTO_STREET_DESCENT', 'MANUAL', 'RTH_ASCEND', 'RTH_RETURN'].includes(state.mode);
+        els.btnLandImmediately.disabled = !isAirborne;
+        els.btnTakeManual.disabled = !isAirborne || state.mode === 'MANUAL';
+
+        // Manual Control Pad visibility
+        if (state.mode === 'MANUAL') {
+          els.manualControlPad.classList.remove('hidden');
+        } else {
+          els.manualControlPad.classList.add('hidden');
+        }
+      }
+
+      /**
+       * Helper: Initiate Step 3 Return-to-Home (RTH) Sequence
+       */
+      function startReturnToHome(reasonLabel) {
+        state.timerRemaining = 0;
+        state.rthStartLat = state.lat;
+        state.rthStartLng = state.lng;
+        state.progress = 0;
+        state.authority = 'Host RTH Auto';
+        state.mode = state.altitude >= CRUISE_ALT - 2 ? 'RTH_RETURN' : 'RTH_ASCEND';
+        addLog('Host Phone', `${reasonLabel} — Initiating Return-to-Home (RTH) to Home Pad.`, 'host');
+        render();
+      }
+
+      /**
+       * Main 100ms Simulation Tick (Authoritative on SPLIT and HOST; mirrored on CLIENT)
+       */
+      function tick() {
+        if (state.deviceRole === 'CLIENT') {
+          return;
+        }
+
+        // Gentle battery drain while airborne
+        if (state.altitude > 0 && state.battery > 2) {
+          state.battery = Math.max(2, state.battery - 0.02);
+        }
+
+        // Critical Low-Battery Failsafe at <= 8%: Fly as close to outbound location as possible, land at 8%, and broadcast coordinates
+        const isAirborneForBattCheck = !['IDLE', 'LANDED', 'MISSION_COMPLETE'].includes(state.mode);
+        if (isAirborneForBattCheck && state.battery <= 8 && !state.lowBattFailsafeTriggered) {
+          state.lowBattFailsafeTriggered = true;
+          state.timerRemaining = 0;
+          state.authority = 'Low-Batt Failsafe (8%)';
+          const coordStr = `${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
+          const distRemFt = calcDistanceFeet(state.lat, state.lng, state.targetLat, state.targetLng);
+
+          addLog('System', `CRITICAL 8% BATTERY: Reached max outbound distance (${distRemFt} ft from target). Landing immediately @ ${coordStr}.`, 'danger');
+          addLog('Host Phone', `Failsafe landing initiated @ GPS (${coordStr}).`, 'host');
+          addLog('2nd Phone', `Alert received: Drone landing at 8% battery @ GPS (${coordStr}).`, 'phone2');
+
+          if (state.altitude <= 0) {
+            state.altitude = 0;
+            state.speedMph = 0;
+            state.mode = 'LANDED';
+          } else {
+            state.mode = 'LANDING_IMMEDIATE';
+          }
+          render();
+          broadcastStateToClient();
+          return;
+        }
+
+        switch (state.mode) {
+          case 'TAKEOFF': {
+            state.speedMph = 0;
+            state.altitude = Math.min(CRUISE_ALT, state.altitude + 12); // +120 ft/s climb
+            if (state.altitude >= CRUISE_ALT) {
+              state.altitude = CRUISE_ALT;
+              state.mode = 'EN_ROUTE';
+              addLog('Host Phone', 'Reached 120 ft cruise altitude. Heading to target coordinates.', 'host');
+            }
+            break;
+          }
+
+          case 'EN_ROUTE': {
+            state.speedMph = 24;
+            const dLat = state.targetLat - state.lat;
+            const dLng = state.targetLng - state.lng;
+            const distDeg = Math.hypot(dLat, dLng);
+
+            if (distDeg < 0.00008) {
+              state.lat = state.targetLat;
+              state.lng = state.targetLng;
+              state.speedMph = 0;
+              state.progress = 100;
+              state.mode = 'ARRIVED_WAIT';
+              state.timerRemaining = state.timerDuration;
+              recordTrailPoint(state.lat, state.lng);
+              addLog('Host Phone', `Arrived over target (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}) at 120 ft.`, 'host');
+              addLog('2nd Phone', `Automatic Street Descent timer started (${state.timerDuration}s).`, 'warn');
+            } else {
+              const step = Math.min(distDeg, 0.00014);
+              state.lat += (dLat / distDeg) * step;
+              state.lng += (dLng / distDeg) * step;
+              state.heading = calcHeading(state.lat, state.lng, state.targetLat, state.targetLng);
+              recordTrailPoint(state.lat, state.lng);
+
+              const totalDist = Math.hypot(state.targetLat - HOME_LAT, state.targetLng - HOME_LNG);
+              const coveredDist = Math.hypot(state.lat - HOME_LAT, state.lng - HOME_LNG);
+              state.progress = totalDist > 0 ? Math.min(99, Math.round((coveredDist / totalDist) * 100)) : 100;
+            }
+            break;
+          }
+
+          case 'ARRIVED_WAIT': {
+            state.speedMph = 0;
+            state.timerRemaining = Math.max(0, state.timerRemaining - 0.1);
+            if (state.timerRemaining <= 0) {
+              state.mode = 'AUTO_STREET_DESCENT';
+              state.authority = 'Host Auto (Timer)';
+              addLog('System', 'Descent timer expired — initiating Automatic Street Descent to 0 ft.', 'warn');
+            }
+            break;
+          }
+
+          case 'AUTO_STREET_DESCENT': {
+            state.speedMph = 0;
+            state.altitude = Math.max(0, state.altitude - 6); // -60 ft/s steady descent
+            if (state.altitude <= 0) {
+              state.altitude = 0;
+              state.mode = 'LANDED';
+              addLog('Host Phone', 'Touchdown confirmed at street level (0 ft). Awaiting payload pickup.', 'host');
+            }
+            break;
+          }
+
+          case 'LANDING_IMMEDIATE': {
+            state.speedMph = 0;
+            state.altitude = Math.max(0, state.altitude - 15); // rapid emergency/immediate descent
+            if (state.altitude <= 0) {
+              state.altitude = 0;
+              state.mode = 'LANDED';
+              if (state.lowBattFailsafeTriggered) {
+                const coordStr = `${state.lat.toFixed(4)}, ${state.lng.toFixed(4)}`;
+                addLog('Host Phone', `8% Battery Failsafe Touchdown @ GPS (${coordStr}).`, 'danger');
+                addLog('2nd Phone', `Failsafe Touchdown Coordinates Locked: (${coordStr}).`, 'phone2');
+              } else {
+                addLog('Host Phone', 'Immediate landing complete (0 ft).', 'host');
+              }
+            }
+            break;
+          }
+
+          case 'RTH_ASCEND': {
+            state.speedMph = 0;
+            state.altitude = Math.min(CRUISE_ALT, state.altitude + 12);
+            if (state.altitude >= CRUISE_ALT) {
+              state.altitude = CRUISE_ALT;
+              state.mode = 'RTH_RETURN';
+              addLog('Host Phone', 'RTH cruise altitude (120 ft) reached. Returning to Home Launch Pad (H).', 'host');
+            }
+            break;
+          }
+
+          case 'RTH_RETURN': {
+            state.speedMph = 26;
+            const dLat = HOME_LAT - state.lat;
+            const dLng = HOME_LNG - state.lng;
+            const distDeg = Math.hypot(dLat, dLng);
+
+            if (distDeg < 0.00008) {
+              state.lat = HOME_LAT;
+              state.lng = HOME_LNG;
+              state.speedMph = 0;
+              state.progress = 100;
+              state.mode = 'RTH_LAND';
+              recordTrailPoint(state.lat, state.lng);
+              addLog('Host Phone', 'Arrived over Home Launch Pad (H). Descending to land.', 'host');
+            } else {
+              const step = Math.min(distDeg, 0.00015);
+              state.lat += (dLat / distDeg) * step;
+              state.lng += (dLng / distDeg) * step;
+              state.heading = calcHeading(state.lat, state.lng, HOME_LAT, HOME_LNG);
+              recordTrailPoint(state.lat, state.lng);
+
+              const totalRthDist = Math.hypot(HOME_LAT - state.rthStartLat, HOME_LNG - state.rthStartLng);
+              const coveredRthDist = Math.hypot(state.lat - state.rthStartLat, state.lng - state.rthStartLng);
+              state.progress = totalRthDist > 0 ? Math.min(99, Math.round((coveredRthDist / totalRthDist) * 100)) : 100;
+            }
+            break;
+          }
+
+          case 'RTH_LAND': {
+            state.speedMph = 0;
+            state.altitude = Math.max(0, state.altitude - 10);
+            if (state.altitude <= 0) {
+              state.altitude = 0;
+              state.mode = 'MISSION_COMPLETE';
+              state.authority = 'Host Auto';
+              addLog('Host Phone', 'Landed safely at Home Launch Pad (0 ft). Mission Complete!', 'host');
+            }
+            break;
+          }
+
+          default:
+            state.speedMph = 0;
+            break;
+        }
+
+        // Toggle Auto Descent Warning Banner
+        els.autoDescentWarning.classList.toggle('hidden', state.mode !== 'AUTO_STREET_DESCENT');
+
+        render();
+        broadcastStateToClient();
+      }
+
+      /**
+       * Geospatial & 2D Tactical Map Canvas Helpers
+       */
+      function calcDistanceFeet(lat1, lng1, lat2, lng2) {
+        const dY = (lat2 - lat1) * FT_PER_DEG_LAT;
+        const dX = (lng2 - lng1) * FT_PER_DEG_LNG;
+        return Math.round(Math.hypot(dX, dY));
+      }
+
+      function calcHeading(lat1, lng1, lat2, lng2) {
+        const dY = (lat2 - lat1) * FT_PER_DEG_LAT;
+        const dX = (lng2 - lng1) * FT_PER_DEG_LNG;
+        const rad = Math.atan2(dX, dY);
+        const deg = Math.round((rad * 180) / Math.PI);
+        return (deg + 360) % 360;
+      }
+
+      function recordTrailPoint(lat, lng) {
+        const last = state.trail[state.trail.length - 1];
+        if (!last || Math.hypot(lat - last.lat, lng - last.lng) > 0.00003) {
+          state.trail.push({ lat, lng });
+          if (state.trail.length > 250) state.trail.shift();
+        }
+      }
+
+      function latLngToCanvas(lat, lng) {
+        const rect = els.canvas.getBoundingClientRect();
+        const cx = rect.width / 2 + state.panX;
+        const cy = rect.height / 2 + state.panY;
+        const pxPerFt = 0.24 * state.mapZoom;
+        const x = cx + (lng - MAP_CENTER_LNG) * FT_PER_DEG_LNG * pxPerFt;
+        const y = cy - (lat - MAP_CENTER_LAT) * FT_PER_DEG_LAT * pxPerFt;
+        return { x, y };
+      }
+
+      function canvasToLatLng(x, y) {
+        const rect = els.canvas.getBoundingClientRect();
+        const cx = rect.width / 2 + state.panX;
+        const cy = rect.height / 2 + state.panY;
+        const pxPerFt = 0.24 * state.mapZoom;
+        const lng = MAP_CENTER_LNG + (x - cx) / (FT_PER_DEG_LNG * pxPerFt);
+        const lat = MAP_CENTER_LAT - (y - cy) / (FT_PER_DEG_LAT * pxPerFt);
+        return { lat, lng };
+      }
+
+      function resizeCanvas() {
+        const rect = els.mapWrapper.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        els.canvas.width = Math.max(1, Math.floor(rect.width * dpr));
+        els.canvas.height = Math.max(1, Math.floor(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function drawTacticalMap() {
+        const rect = els.mapWrapper.getBoundingClientRect();
+        const w = rect.width;
+        const h = rect.height;
+
+        // Background Terrain
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 0, w, h);
+
+        // Tactical Coordinate Grid
+        const gridStep = 40 * state.mapZoom;
+        ctx.strokeStyle = 'rgba(30, 41, 59, 0.55)';
+        ctx.lineWidth = 1;
+        for (let x = (w / 2 + state.panX) % gridStep; x < w; x += gridStep) {
+          ctx.beginPath();
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, h);
+          ctx.stroke();
+        }
+        for (let y = (h / 2 + state.panY) % gridStep; y < h; y += gridStep) {
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w, y);
+          ctx.stroke();
+        }
+
+        // Stylized Kanawha River Corridor (SW edge)
+        const r1 = latLngToCanvas(38.3472, -81.6375);
+        const r2 = latLngToCanvas(38.3465, -81.6310);
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.16)';
+        ctx.lineWidth = 28 * state.mapZoom;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(r1.x, r1.y);
+        ctx.lineTo(r2.x, r2.y);
+        ctx.stroke();
+
+        // Stylized Street Grid Lines
+        const streets = [
+          [38.3476, -81.6365, 38.3504, -81.6315],
+          [38.3484, -81.6370, 38.3510, -81.6320],
+          [38.3505, -81.6358, 38.3474, -81.6335],
+          [38.3502, -81.6340, 38.3472, -81.6318],
+        ];
+        ctx.strokeStyle = 'rgba(71, 85, 105, 0.45)';
+        ctx.lineWidth = 4 * state.mapZoom;
+        streets.forEach(([latA, lngA, latB, lngB]) => {
+          const pA = latLngToCanvas(latA, lngA);
+          const pB = latLngToCanvas(latB, lngB);
+          ctx.beginPath();
+          ctx.moveTo(pA.x, pA.y);
+          ctx.lineTo(pB.x, pB.y);
+          ctx.stroke();
+        });
+
+        const homePt = latLngToCanvas(HOME_LAT, HOME_LNG);
+        const targetPt = latLngToCanvas(state.targetLat, state.targetLng);
+        const dronePt = latLngToCanvas(state.lat, state.lng);
+
+        // Dashed Planned Flight Trajectory (Home -> Target)
+        ctx.save();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(homePt.x, homePt.y);
+        ctx.lineTo(targetPt.x, targetPt.y);
+        ctx.stroke();
+        ctx.restore();
+
+        // Active Breadcrumb Trail
+        if (state.trail.length > 1) {
+          ctx.strokeStyle = ['RTH_ASCEND', 'RTH_RETURN', 'RTH_LAND'].includes(state.mode)
+            ? '#a78bfa'
+            : '#38bdf8';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          state.trail.forEach((pt, idx) => {
+            const cPt = latLngToCanvas(pt.lat, pt.lng);
+            if (idx === 0) ctx.moveTo(cPt.x, cPt.y);
+            else ctx.lineTo(cPt.x, cPt.y);
+          });
+          ctx.stroke();
+        }
+
+        // Home Launch Pad (H)
+        ctx.fillStyle = '#10b981';
+        ctx.fillRect(homePt.x - 10, homePt.y - 10, 20, 20);
+        ctx.strokeStyle = '#ecfdf5';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(homePt.x - 10, homePt.y - 10, 20, 20);
+        ctx.fillStyle = '#022c22';
+        ctx.font = 'bold 11px JetBrains Mono, monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('H', homePt.x, homePt.y + 0.5);
+
+        // Pulsing Target Drop Zone Marker
+        const pulse = (Math.sin(Date.now() / 250) + 1) * 0.5;
+        ctx.strokeStyle = `rgba(251, 191, 36, ${0.35 + pulse * 0.45})`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(targetPt.x, targetPt.y, 12 + pulse * 6, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.arc(targetPt.x, targetPt.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Drone Shadow / Altitude Halo Ring
+        const altScale = 1 + (state.altitude / CRUISE_ALT) * 0.45;
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+        ctx.beginPath();
+        ctx.arc(dronePt.x, dronePt.y, 16 * altScale, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Drone Body & Rotors
+        ctx.save();
+        ctx.translate(dronePt.x, dronePt.y);
+        ctx.rotate((state.heading * Math.PI) / 180);
+        ctx.scale(altScale, altScale);
+
+        // Arms
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-9, -9);
+        ctx.lineTo(9, 9);
+        ctx.moveTo(9, -9);
+        ctx.lineTo(-9, 9);
+        ctx.stroke();
+
+        // Spinning Rotors
+        if (state.altitude > 0) {
+          state.rotorAngle += 0.35;
+        }
+        [
+          [-9, -9],
+          [9, -9],
+          [-9, 9],
+          [9, 9],
+        ].forEach(([rx, ry]) => {
+          ctx.strokeStyle = state.lowBattFailsafeTriggered ? '#fb7185' : '#38bdf8';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 5, state.rotorAngle, state.rotorAngle + Math.PI * 1.4);
+          ctx.stroke();
+        });
+
+        // Directional Nose Cone
+        ctx.fillStyle = state.lowBattFailsafeTriggered ? '#f43f5e' : '#38bdf8';
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.lineTo(5, 5);
+        ctx.lineTo(-5, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        animFrameId = requestAnimationFrame(drawTacticalMap);
+      }
+
+      /**
+       * Action: Step 1 — Send Location to Host
+       */
+      function executeSendLocation(latVal, lngVal, durationVal) {
+        if (state.mode !== 'IDLE') return;
+        state.targetLat = isNaN(latVal) ? 38.3498 : latVal;
+        state.targetLng = isNaN(lngVal) ? -81.6326 : lngVal;
+        state.timerDuration = durationVal || 15;
+        state.timerRemaining = state.timerDuration;
+        state.authority = 'Host Auto';
+        state.mode = 'TAKEOFF';
+
+        addLog('2nd Phone', `Dispatched target GPS (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}) to Host.`, 'phone2');
+        addLog('Host Phone', 'Target received via DJI Link. Initiating takeoff.', 'host');
+        render();
+        broadcastStateToClient();
+      }
+
+      els.btnSendLocation.addEventListener('click', () => {
+        const parsedLat = parseFloat(els.inputLat.value);
+        const parsedLng = parseFloat(els.inputLng.value);
+        const dur = parseInt(els.timerDurationSelect.value, 10) || 15;
+        if (sendCommandToHost('SEND_LOCATION', { lat: parsedLat, lng: parsedLng, timerDuration: dur })) return;
+        executeSendLocation(parsedLat, parsedLng, dur);
+      });
+
+      /**
+       * Action: Step 2 — Land Immediately
+       */
+      function triggerImmediateLanding(sourceLabel) {
+        if (['IDLE', 'LANDED', 'MISSION_COMPLETE'].includes(state.mode)) return;
+        state.timerRemaining = 0;
+        state.mode = 'LANDING_IMMEDIATE';
+        state.authority = '2nd Phone Override';
+        addLog('2nd Phone', `${sourceLabel} — Canceling timers and commanding immediate vertical landing.`, 'danger');
+        render();
+        broadcastStateToClient();
+      }
+
+      els.btnLandImmediately.addEventListener('click', () => {
+        if (sendCommandToHost('LAND_IMMEDIATELY', { sourceLabel: 'Land Immediately' })) return;
+        triggerImmediateLanding('Land Immediately');
+      });
+      els.btnManualLand.addEventListener('click', () => {
+        if (sendCommandToHost('LAND_IMMEDIATELY', { sourceLabel: 'Manual Land Now' })) return;
+        triggerImmediateLanding('Manual Land Now');
+      });
+
+      /**
+       * Action: Step 3 — Confirm Payload Retrieved & Launch Return-to-Home
+       */
+      function executeConfirmDrop() {
+        if (state.mode !== 'LANDED') return;
+        state.payloadDelivered = true;
+        addLog('2nd Phone', 'Payload retrieval confirmed at street drop zone.', 'phone2');
+        startReturnToHome('Payload Confirmed');
+        broadcastStateToClient();
+      }
+
+      els.btnConfirmDrop.addEventListener('click', () => {
+        if (sendCommandToHost('CONFIRM_DROP')) return;
+        executeConfirmDrop();
+      });
+
+      /**
+       * Action: Step 2 — Take Manual Control
+       */
+      function executeTakeManual() {
+        if (['IDLE', 'LANDED', 'MISSION_COMPLETE', 'MANUAL'].includes(state.mode)) return;
+        state.timerRemaining = 0;
+        state.mode = 'MANUAL';
+        state.authority = '2nd Phone Override';
+        addLog('2nd Phone', 'Manual control override engaged. Automatic descent timer canceled.', 'phone2');
+        render();
+        broadcastStateToClient();
+      }
+
+      els.btnTakeManual.addEventListener('click', () => {
+        if (sendCommandToHost('TAKE_MANUAL')) return;
+        executeTakeManual();
+      });
+
+      /**
+       * Manual Flight Helpers (Shared by On-Screen D-Pad & Keyboard WASD/Arrows)
+       */
+      function manualMove(dir) {
+        if (state.mode !== 'MANUAL') return;
+        const step = 0.00018;
+        let dLat = 0;
+        let dLng = 0;
+        if (dir === 'N') { dLat = step; state.heading = 0; }
+        if (dir === 'S') { dLat = -step; state.heading = 180; }
+        if (dir === 'E') { dLng = step; state.heading = 90; }
+        if (dir === 'W') { dLng = -step; state.heading = 270; }
+
+        state.lat += dLat;
+        state.lng += dLng;
+        state.speedMph = 14;
+        recordTrailPoint(state.lat, state.lng);
+        render();
+        broadcastStateToClient();
+      }
+
+      function manualAscend() {
+        if (state.mode !== 'MANUAL') return;
+        state.altitude = Math.min(CRUISE_ALT, state.altitude + 10);
+        addLog('2nd Phone', `Manual Ascend → ${Math.round(state.altitude)} ft`, 'phone2');
+        render();
+        broadcastStateToClient();
+      }
+
+      function manualDescend() {
+        if (state.mode !== 'MANUAL') return;
+        state.altitude = Math.max(0, state.altitude - 10);
+        if (state.altitude === 0) {
+          state.mode = 'LANDED';
+          state.speedMph = 0;
+          addLog('Host Phone', 'Manual descent reached ground (0 ft). Landed.', 'host');
+        } else {
+          addLog('2nd Phone', `Manual Descend → ${Math.round(state.altitude)} ft`, 'phone2');
+        }
+        render();
+        broadcastStateToClient();
+      }
+
+      /**
+       * Manual Control Pad Handlers
+       */
+      els.btnAscend.addEventListener('click', () => {
+        if (sendCommandToHost('MANUAL_ASCEND')) return;
+        manualAscend();
+      });
+      els.btnDescend.addEventListener('click', () => {
+        if (sendCommandToHost('MANUAL_DESCEND')) return;
+        manualDescend();
+      });
+
+      els.nudgeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const dir = btn.getAttribute('data-nudge');
+          if (sendCommandToHost('MANUAL_MOVE', { dir })) return;
+          manualMove(dir);
+          addLog('2nd Phone', `Manual Nudge ${dir} → (${state.lat.toFixed(4)}, ${state.lng.toFixed(4)})`, 'phone2');
+        });
+      });
+
+      /**
+       * Keyboard WASD / Arrow / Q & E Support during Manual Mode
+       */
+      window.addEventListener('keydown', (e) => {
+        if (state.mode !== 'MANUAL') return;
+        // Ignore if typing inside an input box
+        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+
+        const key = e.key.toLowerCase();
+        if (key === 'w' || key === 'arrowup') {
+          e.preventDefault();
+          if (!sendCommandToHost('MANUAL_MOVE', { dir: 'N' })) manualMove('N');
+        } else if (key === 's' || key === 'arrowdown') {
+          e.preventDefault();
+          if (!sendCommandToHost('MANUAL_MOVE', { dir: 'S' })) manualMove('S');
+        } else if (key === 'd' || key === 'arrowright') {
+          e.preventDefault();
+          if (!sendCommandToHost('MANUAL_MOVE', { dir: 'E' })) manualMove('E');
+        } else if (key === 'a' || key === 'arrowleft') {
+          e.preventDefault();
+          if (!sendCommandToHost('MANUAL_MOVE', { dir: 'W' })) manualMove('W');
+        } else if (key === 'q') {
+          e.preventDefault();
+          if (!sendCommandToHost('MANUAL_ASCEND')) manualAscend();
+        } else if (key === 'e') {
+          e.preventDefault();
+          if (!sendCommandToHost('MANUAL_DESCEND')) manualDescend();
+        }
+      });
+
+      /**
+       * Interactive 2D Map Click (Set Custom Drop Zone while IDLE) & Zoom/Pan Controls
+       */
+      els.canvas.addEventListener('click', (e) => {
+        if (state.mode !== 'IDLE') return;
+        const rect = els.canvas.getBoundingClientRect();
+        const clickX = e.clientX - rect.left;
+        const clickY = e.clientY - rect.top;
+        const coords = canvasToLatLng(clickX, clickY);
+
+        const nextLat = Number(coords.lat.toFixed(4));
+        const nextLng = Number(coords.lng.toFixed(4));
+        if (sendCommandToHost('PIN_TARGET', { lat: nextLat, lng: nextLng })) return;
+
+        state.targetLat = nextLat;
+        state.targetLng = nextLng;
+        els.inputLat.value = state.targetLat.toFixed(4);
+        els.inputLng.value = state.targetLng.toFixed(4);
+        state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
+
+        addLog('2nd Phone', `Custom drop zone pinned on map: (${state.targetLat.toFixed(4)}, ${state.targetLng.toFixed(4)}).`, 'phone2');
+        render();
+        broadcastStateToClient();
+      });
+
+      // Keep inputs synced if user edits target coordinates manually while IDLE
+      [els.inputLat, els.inputLng].forEach((inp) => {
+        inp.addEventListener('input', () => {
+          if (state.mode !== 'IDLE') return;
+          const lat = parseFloat(els.inputLat.value);
+          const lng = parseFloat(els.inputLng.value);
+          if (!isNaN(lat) && !isNaN(lng)) {
+            state.targetLat = lat;
+            state.targetLng = lng;
+            state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
+            render();
+          }
+        });
+      });
+
+      els.btnZoomIn.addEventListener('click', () => {
+        state.mapZoom = Math.min(2.8, +(state.mapZoom + 0.25).toFixed(2));
+      });
+
+      els.btnZoomOut.addEventListener('click', () => {
+        state.mapZoom = Math.max(0.5, +(state.mapZoom - 0.25).toFixed(2));
+      });
+
+      els.btnRecenterMap.addEventListener('click', () => {
+        state.mapZoom = 1.0;
+        state.panX = 0;
+        state.panY = 0;
+      });
+
+      /**
+       * Reset Simulation
+       */
+      els.btnReset.addEventListener('click', () => {
+        state.mode = 'IDLE';
+        state.altitude = 0;
+        state.speedMph = 0;
+        state.battery = 98.0;
+        state.lat = HOME_LAT;
+        state.lng = HOME_LNG;
+        state.rthStartLat = DEFAULT_TARGET_LAT;
+        state.rthStartLng = DEFAULT_TARGET_LNG;
+        state.payloadDelivered = false;
+        state.lowBattFailsafeTriggered = false;
+        state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
+        state.progress = 0;
+        state.trail = [{ lat: HOME_LAT, lng: HOME_LNG }];
+        state.timerDuration = parseInt(els.timerDurationSelect.value, 10) || 15;
+        state.timerRemaining = state.timerDuration;
+        state.authority = 'Host Auto';
+        addLog('Host Phone', 'Simulation reset. Drone returned to Home (0 ft) and trails cleared.', 'info');
+        render();
+        broadcastStateToClient();
+      });
+
+      /**
+       * Device Role & WebRTC Pairing Event Listeners
+       */
+      els.roleSplit.addEventListener('click', () => setDeviceRole('SPLIT'));
+      els.roleHost.addEventListener('click', () => setDeviceRole('HOST'));
+      els.roleClient.addEventListener('click', () => setDeviceRole('CLIENT'));
+
+      els.btnConnectHost.addEventListener('click', () => {
+        connectClientToHost(els.inputJoinCode.value);
+      });
+
+      els.inputJoinCode.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          connectClientToHost(els.inputJoinCode.value);
+        }
+      });
+
+      els.btnCopyCode.addEventListener('click', () => {
+        const temp = document.createElement('input');
+        temp.value = state.roomCode;
+        document.body.appendChild(temp);
+        temp.select();
+        document.execCommand('copy');
+        document.body.removeChild(temp);
+        els.btnCopyCode.textContent = 'Copied!';
+        setTimeout(() => { els.btnCopyCode.textContent = 'Copy Code'; }, 1500);
+      });
+
+      /**
+       * Collapsible Comms Log
+       */
+      els.btnToggleLog.addEventListener('click', () => {
+        state.logOpen = !state.logOpen;
+        els.logContainer.classList.toggle('hidden', !state.logOpen);
+        els.logToggleLabel.textContent = state.logOpen ? 'Collapse ▲' : 'Expand ▼';
+      });
+
+      // Handle Responsive Canvas Sizing
+      window.addEventListener('resize', resizeCanvas);
+
+      // Initialize Simulation Loop & 2D Map Render Loop
+      window.addEventListener('load', () => {
+        resizeCanvas();
+        state.heading = calcHeading(HOME_LAT, HOME_LNG, state.targetLat, state.targetLng);
+        addLog('System', 'Drone Relay Simulator & 2D Tactical Map initialized. DJI Link connected.', 'info');
+        render();
+        if (simInterval) clearInterval(simInterval);
+        simInterval = setInterval(tick, TICK_MS);
+        if (animFrameId) cancelAnimationFrame(animFrameId);
+        animFrameId = requestAnimationFrame(drawTacticalMap);
+      });
+    })();
+  </script>
+</body>
+</html>
