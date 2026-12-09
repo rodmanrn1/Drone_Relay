@@ -65,6 +65,11 @@
       </div>
 
       <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+        <!-- Audio Test / Unlock Button (Crucial for iOS/Android Mobile Audio) -->
+        <button id="btn-test-beep" type="button" title="Test & Unlock Mobile Audio Alert" class="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-mono text-amber-300 flex items-center gap-1.5 transition cursor-pointer">
+          <span>🔊</span><span id="audio-status-label">Test Beep</span>
+        </button>
+
         <!-- Device Role Switcher -->
         <div class="flex items-center bg-slate-950 border border-slate-800 rounded-xl p-1 text-xs font-mono">
           <button id="role-split" type="button" class="px-2.5 py-1 rounded-lg bg-sky-600 text-white font-semibold transition cursor-pointer">Split Mock</button>
@@ -639,51 +644,88 @@
       let fallbackChannel = null;
       let geoWatchId = null;
       let audioCtx = null;
+      let audioUnlocked = false;
       let prevMode = 'IDLE';
       const activeManualInputs = new Set();
 
       /**
-       * Synthesize 3 crisp arrival beeps using Web Audio API (no external audio files needed)
+       * Unlock & synthesize 3 loud mobile-compatible arrival beeps + haptic vibration
+       * (Uses silent buffer priming on user tap so iOS Safari & Android Chrome allow delayed beeps)
        */
       function unlockAudioContext() {
         try {
           const AudioContextClass = window.AudioContext || window.webkitAudioContext;
           if (!AudioContextClass) return;
           if (!audioCtx) audioCtx = new AudioContextClass();
-          if (audioCtx.state === 'suspended') audioCtx.resume();
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          if (!audioUnlocked && audioCtx.state === 'running') {
+            // Play a 1-sample silent buffer inside the direct user tap gesture to permanently unlock iOS/Android audio
+            const silentBuf = audioCtx.createBuffer(1, 1, 22050);
+            const src = audioCtx.createBufferSource();
+            src.buffer = silentBuf;
+            src.connect(audioCtx.destination);
+            src.start(0);
+            audioUnlocked = true;
+            if (els && els.audioStatusLabel) {
+              els.audioStatusLabel.textContent = 'Audio Ready';
+              els.btnTestBeep.classList.replace('text-amber-300', 'text-emerald-300');
+            }
+          }
         } catch (_) {}
       }
 
       function playArrivalThreeBeeps() {
         try {
+          // Trigger mobile haptic vibration pattern if supported (Android)
+          if (navigator.vibrate) {
+            navigator.vibrate([180, 100, 180, 100, 260]);
+          }
           unlockAudioContext();
           if (!audioCtx) return;
-          const now = audioCtx.currentTime;
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+          const now = audioCtx.currentTime + 0.03;
           for (let i = 0; i < 3; i++) {
-            const startTime = now + i * 0.19;
-            const osc = audioCtx.createOscillator();
+            const startTime = now + i * 0.22;
+            // Dual-oscillator chime (fundamental + harmonic) so it cuts clearly through tiny phone speakers
+            const oscMain = audioCtx.createOscillator();
+            const oscHarm = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(880, startTime);
+
+            oscMain.type = 'triangle';
+            oscMain.frequency.setValueAtTime(987.77, startTime); // B5 note (loud on phone speakers)
+
+            oscHarm.type = 'sine';
+            oscHarm.frequency.setValueAtTime(1975.53, startTime); // B6 harmonic
 
             gain.gain.setValueAtTime(0.0001, startTime);
-            gain.gain.exponentialRampToValueAtTime(0.24, startTime + 0.015);
-            gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.13);
+            gain.gain.exponentialRampToValueAtTime(0.75, startTime + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.16);
 
-            osc.connect(gain);
+            oscMain.connect(gain);
+            oscHarm.connect(gain);
             gain.connect(audioCtx.destination);
-            osc.start(startTime);
-            osc.stop(startTime + 0.14);
+
+            oscMain.start(startTime);
+            oscHarm.start(startTime);
+            oscMain.stop(startTime + 0.17);
+            oscHarm.stop(startTime + 0.17);
           }
         } catch (_) {}
       }
 
-      // Unlock audio context on first user tap/click so mobile browsers allow arrival tones
-      window.addEventListener('pointerdown', unlockAudioContext, { passive: true });
-      window.addEventListener('keydown', unlockAudioContext, { passive: true });
+      // Unlock audio context on standard click/touchend gestures (iOS requires click/touchend rather than pointerdown)
+      ['click', 'touchend', 'keydown'].forEach((evt) => {
+        window.addEventListener(evt, unlockAudioContext, { passive: true });
+      });
 
       // DOM References
       const els = {
+        btnTestBeep: document.getElementById('btn-test-beep'),
+        audioStatusLabel: document.getElementById('audio-status-label'),
         roleSplit: document.getElementById('role-split'),
         roleHost: document.getElementById('role-host'),
         roleClient: document.getElementById('role-client'),
@@ -2331,7 +2373,14 @@
       els.roleClient.addEventListener('click', () => setDeviceRole('CLIENT'));
 
       els.btnConnectHost.addEventListener('click', () => {
+        unlockAudioContext();
         connectClientToHost();
+      });
+
+      els.btnTestBeep.addEventListener('click', () => {
+        unlockAudioContext();
+        playArrivalThreeBeeps();
+        addLog('System', 'Audio alert test triggered (3 beeps + vibration). Ensure phone ringer/media volume is turned up.', 'info', true);
       });
 
       /**
